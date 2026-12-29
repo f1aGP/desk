@@ -1,0 +1,95 @@
+Desk：教材处理、伴学 Agent 与章节进度设计
+
+一、核心产品构想 用户上传 PDF
+并命名科目；系统识别教材章节并生成目录。用户点击章节后进入阅读界面，与伴学
+Agent 对话。界面由书本目录、章节内容和伴学侧栏组成。
+
+二、PDF 上传与章节处理 1. 用户上传 PDF，填写科目名称。 2. 保存原始 PDF
+和文档元数据。 3. 解析 PDF，提取文本、页码、书签和目录。 4.
+章节识别采用分级策略： - 优先读取 PDF 自带书签或目录； -
+没有目录时，根据标题文本、字体大小、位置和编号规则识别； -
+结构复杂或识别不准确时，再调用 LLM 辅助整理章节层级和页码。 5. 扫描版
+PDF 按需使用 OCR，不默认对所有文件执行 OCR。 6.
+识别完成后，允许用户手动修改章节名称、层级和页码范围。
+
+原则：PDF 解析和基础章节识别优先由程序完成；LLM
+只辅助处理复杂情况。不要让 Agent 每次打开教材都重新解析整本 PDF。
+
+三、章节学习与 Agent 对话
+用户进入章节后，系统将当前科目、章节和页码范围作为上下文。Agent
+根据问题检索当前章节的相关文本，再结合检索结果生成讲解、例子、练习题或答疑。 -
+默认在当前章节范围内检索； - 提供跨章节或整本教材检索选项； -
+对话历史关联到对应科目和章节； - 保存学习进度及有价值的学习事件。
+
+四、RAG 与成本控制
+上传阶段完成一次性处理：文本提取、章节识别、文本切片和 Embedding
+索引。对话阶段只检索相关切片，不重复处理整本教材。 -
+文本提取、规则式章节识别和切片优先本地完成； - Embedding
+在文档处理阶段批量生成； - 复杂目录或识别失败时才调用 LLM； - 扫描件按需
+OCR； - 每次对话只向模型提供当前任务需要的内容和记忆。
+
+五、知识库、长期记忆与学习进度 1. 知识库/RAG：解决“Agent
+如何检索教材知识”，保存文本切片和索引。 2. 长期记忆：解决“Agent
+如何记住用户”，记录学习偏好、掌握情况和长期目标。 3.
+学习进度：解决“用户学到哪里”，属于结构化业务数据，应由数据库保存。
+三者职责不同，分别设计，再由 Agent 工作流协同使用。
+
+六、建议技术架构 - 前端：书本目录、章节阅读、伴学对话和学习记录。 -
+后端：Go + Gin，负责 API、业务逻辑和 Agent 编排。 - PDF 处理：Python +
+PyMuPDF；扫描件按需使用 OCR。 -
+数据库：SQLite，保存科目、文档、章节、进度、会话和记忆元数据。 -
+文件存储：本地文件系统保存原始 PDF。 - RAG：Embedding +
+向量检索，初期采用轻量方案。 - Agent：调用兼容 OpenAI API
+的大模型服务。 -
+记忆：先实现结构化学习事件和摘要，后续扩展分层长期记忆。
+前期不必拆成复杂微服务；PDF 解析可作为独立 Python 脚本或 Worker。
+
+七、建议的数据实体 - subjects：科目/教材基本信息。 -
+documents：上传文件路径、状态及所属科目。 - chapters：章节
+ID、所属文档、标题、层级、起止页码。 -
+document_chunks：章节文本切片、页码及向量索引信息。 -
+conversations：会话及其科目、章节关联。 - messages：用户与 Agent
+的消息。 - reading_progress：用户、科目、章节对应的当前阅读页码。 -
+memories：用户长期记忆或学习摘要。
+
+八、阅读进度设计（重要） 阅读进度的最小管理单位是“用户 + 科目 +
+章节”，进度值为该章节当前阅读页码。 不能只用 subject_id 作为
+reading_progress
+的主键，否则同一科目只能有一条记录，无法分别保存多个章节的阅读位置。
+
+建议表结构：
+
+CREATE TABLE reading_progress ( id INTEGER PRIMARY KEY AUTOINCREMENT,
+user_id INTEGER NOT NULL, subject_id TEXT NOT NULL, chapter_id TEXT NOT
+NULL, current_page INTEGER NOT NULL DEFAULT 1, total_pages INTEGER NOT
+NULL, last_opened_at TEXT NOT NULL, UNIQUE(user_id, subject_id,
+chapter_id), CHECK(current_page >= 1), CHECK(total_pages >= 1),
+CHECK(current_page <= total_pages) );
+
+UNIQUE(user_id, subject_id, chapter_id)
+保证同一用户、同一科目、同一章节只有一条当前进度记录；不同章节和不同科目互不影响。chapter_id
+应使用稳定的数据库
+ID，不要直接使用章节名称，避免修改名称或目录顺序后进度关联失效。
+
+更新某章节进度时，只更新对应的 user_id、subject_id 和
+chapter_id，不影响其他章节。
+
+九、建议 API - GET
+/api/subjects/:id/chapters/:chapter/progress：查询指定章节进度。 - PUT
+/api/subjects/:id/chapters/:chapter/progress：更新指定章节进度。 - GET
+/api/subjects/:id/progress：获取该科目所有章节的进度汇总。
+
+示例：用户阅读“操作系统 / 第二章”到第 8 页，只更新该章节的
+current_page；其他章节和其他科目的进度保持不变。
+
+十、两周开发优先级 P0： - PDF 上传与本地保存； - PDF 文本提取； -
+基础章节识别与手动修正； - 章节阅读界面； - 当前章节上下文的 Agent
+对话； - 按“用户 + 科目 + 章节”独立保存页级阅读进度。
+
+P1： - RAG 检索； - 对话历史持久化； - 科目级进度汇总； - 学习事件记录。
+
+P2： - 分层长期记忆； - 扫描版 PDF OCR； - 跨章节检索和自动学习分析。
+
+核心设计原则：
+以教材章节作为学习与对话的基本上下文单位；以“用户—科目—章节”作为阅读进度的唯一记录范围；程序负责稳定的数据处理和持久化，Agent
+负责理解、教学与个性化辅导。

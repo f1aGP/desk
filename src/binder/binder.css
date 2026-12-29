@@ -1,0 +1,4 @@
+#shelf-books { position: absolute; inset: 0; pointer-events: none; }
+.book-hotspot { pointer-events: auto; }
+.book-hotspot:hover, .book-hotspot:focus-visible { background: #eac28813; }
+.book-hotspot:focus-visible { box-shadow: inset 0 0 0 3px #eac288; }

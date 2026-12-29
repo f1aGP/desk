@@ -1,0 +1,145 @@
+Desk 学习 Agent：单轮问答完整代码（历史练习稿）
+
+注意：这是拆包前的练习，不能直接覆盖当前代码。现在的 Tutor 在 internal/agent/tutor.go，调用方式为 tutor.Ask(ctx, question)，共享错误类型是 domain.InvalidInput。实际分层见 docs/architecture.md。
+
+这份文档给的是可直接手敲或复制的版本。仓库里的 Go 文件留给你自己写。
+本次只做 POST /api/subjects/:id/tutor/ask，不改旧 /turn，不存历史，不接 PDF。
+
+调用链：Gin 路由 → askTutor → Tutor.Ask → Provider.Complete
+
+一、internal/study/tutor.go（完整文件）
+
+--- GO: internal/study/tutor.go ---
+package study
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+)
+
+// Tutor 负责一轮学习问答，不处理 HTTP 或保存记录。
+type Tutor struct {
+	provider model
+}
+
+func NewTutor(provider model) *Tutor {
+	return &Tutor{provider: provider}
+}
+
+func (t *Tutor) Ask(ctx context.Context, subjectTitle, question string) (string, error) {
+	question = strings.TrimSpace(question)
+	if question == "" || utf8.RuneCountInString(question) > 4000 {
+		return "", InvalidInput("问题须为 1–4000 字")
+	}
+
+	messages := []modelMessage{
+		{Role: "system", Content: "你是 Desk 的学习辅导助手。当前科目：" + subjectTitle + "。用中文直接解释学生的卡点，不确定时说明。"},
+		{Role: "user", Content: question},
+	}
+	// false 表示本轮不向模型开放工具。
+	reply, err := t.provider.Complete(ctx, messages, false)
+	if err != nil {
+		return "", fmt.Errorf("调用辅导模型: %w", err)
+	}
+	answer := strings.TrimSpace(reply.Content)
+	if answer == "" {
+		return "", errors.New("辅导模型返回了空答复")
+	}
+	return answer, nil
+}
+--- END GO ---
+
+model 接口和 modelMessage 已在同包的 runtime.go 定义，不用复制。
+Provider 实现了 Complete，所以可以传给 NewTutor。Ask 不认识 Gin，
+只接标准库的 context.Context；把它往下传，请求取消时模型的 HTTP 调用也能取消。
+
+二、internal/api/tutor.go（完整文件，新建）
+
+--- GO: internal/api/tutor.go ---
+package api
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+
+	"desk/internal/study"
+)
+
+type tutorRequest struct {
+	Question string `json:"question"`
+}
+
+type tutorResponse struct {
+	Answer string `json:"answer"`
+}
+
+func askTutor(tutor *study.Tutor) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var input tutorRequest
+		if !readLearningJSON(c, &input) {
+			return
+		}
+		if tutor == nil {
+			fail(c, http.StatusServiceUnavailable, "学习辅导模型未配置")
+			return
+		}
+
+		answer, err := tutor.Ask(c.Request.Context(), c.GetString("subjectTitle"), input.Question)
+		if err != nil {
+			var invalid study.InvalidInput
+			if errors.As(err, &invalid) {
+				fail(c, http.StatusBadRequest, invalid.Error())
+			} else {
+				fail(c, http.StatusBadGateway, "辅导模型未能回答，请稍后重试")
+			}
+			return
+		}
+
+		c.JSON(http.StatusOK, tutorResponse{Answer: answer})
+	}
+}
+--- END GO ---
+
+readLearningJSON 已在 learning.go 定义，负责检查 Content-Type、请求大小和 JSON 格式。
+科目名称取自已有的 requireSubject 中间件，它查了数据库，不是客户端传来的。
+上游模型错误不直接暴露给客户端。
+
+三、internal/api/router.go（只插入接线，不覆盖整个文件）
+
+在 bySubject.POST("/turn", learning.turn) 的下一行插入：
+
+--- GO: router insertion ---
+	var tutor *study.Tutor
+	if provider != nil {
+		tutor = study.NewTutor(provider)
+	}
+	bySubject.POST("/tutor/ask", askTutor(tutor))
+--- END GO ---
+
+不需要加 import。挂在 bySubject 下，会复用已有同源检查和科目校验。
+先检查 provider != nil 再传给 NewTutor：nil 的 *Provider 放进 model 接口后，
+接口值本身并不等于 nil。
+
+四、怎么运行
+
+在项目根目录执行：
+
+    gofmt -w internal/study/tutor.go internal/api/tutor.go internal/api/router.go
+    go test ./...
+    go run ./cmd/desk
+
+另开终端，用实际存在的科目 ID 替换 SUBJECT_ID：
+
+    curl --noproxy 127.0.0.1 -i \
+      http://127.0.0.1:8080/api/subjects/SUBJECT_ID/tutor/ask \
+      -H 'Content-Type: application/json' \
+      -d '{"question":"就绪和阻塞有什么区别？"}'
+
+模型已配置且答复成功：200，响应形如 {"answer":"……"}。
+没配置模型：503。科目不存在：404。模型已配置但调用失败：502。
+此版本没有教材证据；不要用它验证 Agent 是否读懂了 PDF。

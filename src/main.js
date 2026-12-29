@@ -1,0 +1,9 @@
+import './desk/desk.css';
+import './handwriting.css';
+import './desk/calendar.css';
+import './binder/binder.css';
+import './lesson/chapter-desk.css';
+import './lesson/sticky-notes.css';
+import './lesson/pdf-reader.css';
+import './desk/material-upload.js';
+import './vendor/tryit.js';

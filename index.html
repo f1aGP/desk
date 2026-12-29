@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#120a05">
+    <link rel="icon" href="data:,">
+    <title>Desk</title>
+  </head>
+  <body>
+    <main id="dd" tabindex="0" aria-label="Desk 书桌，按 A 打开书架，按 D 拉开抽屉，按 Esc 返回">
+      <canvas id="dd-canvas" width="1440" height="900" aria-hidden="true"></canvas>
+      <button id="show-shelf" class="hotspot" type="button" aria-label="打开书架" aria-expanded="false"></button>
+      <div id="shelf-tools" hidden>
+        <div id="shelf-scene">
+          <canvas id="shelf-canvas" width="1440" height="900" aria-hidden="true"></canvas>
+          <div id="shelf-books" aria-label="编号收藏夹"></div>
+          <button id="show-calendar" class="hotspot" type="button" aria-label="打开台历"></button>
+          <button id="show-material-upload" class="hotspot" type="button" aria-haspopup="dialog" aria-controls="material-upload"><span><span aria-hidden="true">＋</span> 导入教材</span></button>
+          <button id="return-desk" class="hotspot" type="button" aria-label="返回桌面"></button>
+        </div>
+      </div>
+      <noscript>请启用 JavaScript 以使用 Desk。</noscript>
+    </main>
+    <dialog id="material-upload" aria-labelledby="material-upload-title">
+      <header>
+        <h1 id="material-upload-title">导入教材</h1>
+        <button type="button" class="material-close" aria-label="关闭导入">×</button>
+      </header>
+      <p>选择书脊上的编号。单个 PDF 不超过 32 MiB。</p>
+      <form>
+        <label>收藏夹编号<select name="subject" required autofocus><option value="">选择收藏夹</option></select></label>
+        <label>教材 PDF<input name="file" type="file" accept=".pdf,application/pdf" required></label>
+        <button type="submit">上传 PDF</button>
+      </form>
+      <p class="material-status" role="status"></p>
+    </dialog>
+    <dialog id="calendar" aria-labelledby="calendar-heading">
+      <div class="calendar-sheet">
+        <header>
+          <h1 id="calendar-heading"></h1>
+          <button type="button" data-step="-1" aria-label="上个月">‹</button>
+          <button type="button" data-step="1" aria-label="下个月">›</button>
+          <form method="dialog"><button aria-label="合上台历">×</button></form>
+        </header>
+        <table aria-labelledby="calendar-heading">
+          <thead><tr><th scope="col">日</th><th scope="col">一</th><th scope="col">二</th><th scope="col">三</th><th scope="col">四</th><th scope="col">五</th><th scope="col">六</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </dialog>
+    <dialog id="chapter-noteshelf" aria-labelledby="chapter-noteshelf-title">
+      <div class="binder">
+        <div class="binder-spine" aria-hidden="true"><span></span></div>
+        <div class="binder-board binder-right" aria-hidden="true"></div>
+        <div class="binder-fold">
+          <section class="binder-board binder-inside">
+            <h1 id="chapter-noteshelf-title"></h1>
+            <p class="binder-total" aria-live="polite"></p>
+            <nav class="binder-index" aria-label="收藏夹目录"></nav>
+            <button type="button" class="binder-samples" hidden>查看示例讲义</button>
+          </section>
+          <div class="binder-board binder-outside" aria-hidden="true"></div>
+        </div>
+        <ol class="binder-sheets" aria-label="目录纸页"></ol>
+        <div class="binder-sheets binder-empty" hidden>
+          <button class="binder-sheet" type="button">
+            <span class="sheet-mark" aria-hidden="true"></span>
+            <span class="sheet-title"></span><span class="sheet-caption"></span>
+          </button>
+        </div>
+        <div class="binder-ring" aria-hidden="true"></div>
+      </div>
+      <nav class="binder-controls" aria-label="目录册操作" hidden>
+        <button class="binder-close" type="button">放回书架</button>
+        <button type="button" data-step="-1" aria-label="上一张">‹</button>
+        <output aria-live="polite"></output>
+        <button type="button" data-step="1" aria-label="下一张">›</button>
+        <button class="binder-add" type="button">＋ 导入 PDF</button>
+      </nav>
+    </dialog>
+    <button id="reader-paper-packet" type="button" title="打开折起的阅读窗" hidden><span aria-hidden="true">▤</span><strong></strong></button>
+    <dialog id="binder-view" aria-labelledby="binder-title">
+      <div class="reader-paper">
+        <section class="chapter-leaf" aria-label="章节页" hidden>
+        <header class="reader-header">
+          <nav class="notebook-controls" aria-label="阅读器工具">
+            <button class="leaf-notes" type="button" title="便签" aria-label="便签" aria-controls="reader-sidebar" aria-expanded="true">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 5v14" stroke-width="4"/></svg>
+            </button>
+            <button class="leaf-search" type="button" title="查找批注或目录" aria-label="查找批注或目录" aria-controls="reader-search" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.2"/><path d="m15 15 4.5 4.5"/></svg>
+            </button>
+            <button class="leaf-contents" type="button" aria-label="目录" title="目录" aria-controls="notebook-index" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            </button>
+            <button class="leaf-pin" type="button" aria-label="固定侧栏" title="固定侧栏" aria-pressed="true">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M8 4h8v2h-1v5l2 2v2h-4v5l-1 1-1-1v-5H7v-2l2-2V6H8z"/></svg>
+            </button>
+          </nav>
+          <h1 id="binder-title" class="reader-running-title"></h1>
+          <div class="ink-tools pdf-only">
+            <button class="ink-visibility" type="button" title="隐藏旁批笔迹" aria-label="隐藏旁批笔迹" hidden>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>
+            </button>
+            <button type="button" class="ink-open" aria-controls="pdf-ink-panel" aria-pressed="false">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 17l2-6L16 2l4 4-11 10-6 1Zm10-12 4 4M3 21q5-2 10-1t8-1"/></svg>AI 旁批
+            </button>
+          </div>
+          <button class="coach-pen" type="button" aria-label="笔" title="圈选文字" aria-pressed="false" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 4.5-1 10-10-3.5-3.5-10 10L4 20zm9.5-13 3.5 3.5"/></svg>
+          </button>
+        </header>
+          <aside class="reader-sidebar" id="reader-sidebar" aria-label="阅读侧栏">
+            <div>
+              <div id="reader-search" class="reader-search" hidden>
+                <input type="search" aria-label="搜索批注和目录" placeholder="搜索批注和目录">
+                <div class="pdf-find pdf-only"><output aria-live="polite"></output>
+                  <button type="button" aria-label="上一处匹配">↑</button><button type="button" aria-label="下一处匹配">↓</button>
+                </div>
+              </div>
+              <header class="sidebar-book">
+                <div class="sidebar-book-mark" aria-hidden="true"><span></span><img alt="" hidden></div>
+                <div><strong class="leaf-course"></strong><p></p></div>
+                <details class="sidebar-book-info"><summary title="教材信息" aria-label="教材信息">ⓘ</summary><p></p></details>
+              </header>
+            </div>
+            <section class="sidebar-annotations" id="reader-annotations" aria-label="批注">
+              <nav id="notebook-index" aria-label="章节目录" hidden><h2>目录</h2><ol></ol></nav>
+              <div class="pdf-annotations" hidden>
+                <section class="thread-index" aria-label="选段问答便签">
+                  <strong>问答便签</strong>
+                  <div class="sticky-pads" role="group" aria-label="按便签颜色筛选"></div>
+                  <div class="thread-list"></div>
+                </section>
+                <section class="study-cards" aria-label="本书学习线索"></section>
+              </div>
+            <aside class="journal-leaf" aria-labelledby="journal-title">
+              <div class="journal-writing">
+                <header class="agenda-heading journal-heading">
+                  <span class="agenda-number" aria-hidden="true"></span>
+                  <div><h3 id="journal-title">随读手记</h3><span class="journal-date" aria-hidden="true"></span></div>
+                </header>
+                <textarea class="journal-notes" aria-label="本章手记" rows="3" maxlength="6000" placeholder="写下想法…" spellcheck="false"></textarea>
+                <div class="coach-mark" hidden>
+                  <p class="coach-mark-hint" aria-live="polite" hidden></p>
+                  <blockquote class="coach-mark-preview" aria-label="圈选文字" tabindex="0" hidden></blockquote>
+                  <button class="coach-clear-mark" type="button" aria-label="清除圈选" hidden>擦掉</button>
+                </div>
+                <p class="journal-status" role="status" hidden></p>
+              </div>
+            </aside>
+            </section>
+            <section id="pdf-ink-panel" aria-label="AI 旁批" hidden>
+              <header><strong>第 <span class="ink-page"></span> 页</strong><button type="button" class="ink-undo" disabled>撤销本页上一组</button></header>
+              <div class="ink-list"></div>
+              <form>
+                <p class="ink-status" role="status"></p>
+                <div class="ink-command">
+                  <div class="ink-scope" hidden>
+                    <span></span><button type="button" title="取消选段，改批本页" aria-label="取消选段，改批本页">×</button>
+                  </div>
+                  <textarea rows="2" maxlength="600" aria-label="旁批指令" placeholder="想让老师在这页写些什么？"></textarea>
+                  <div><button class="ink-preview" type="button" title="在当前范围试笔，不调用模型，不保存">本地试笔</button>
+                    <button type="submit" class="ink-send">批注本页</button></div>
+                </div>
+                <small>提交后仅发送本页文字和指令给模型</small>
+              </form>
+            </section>
+            <section class="sidebar-coach" id="reader-coach" aria-label="伴学问答" hidden>
+              <div class="coach-heading">
+                <p class="coach-context"></p>
+                <div class="thread-head" hidden>
+                  <button type="button" class="thread-close">收起便签</button>
+                  <button type="button" class="thread-locate">回原文</button>
+                  <button type="button" class="thread-delete" aria-label="删除对话便签">删除</button>
+                </div>
+              </div>
+              <div class="coach-reply" role="log" aria-label="伴学回信" tabindex="0"></div>
+              <form id="chapter-question">
+                <p class="coach-status" role="status"></p>
+                <div class="coach-scope" hidden><span></span><button type="button" aria-label="取消提问选段">×</button></div>
+                <select class="coach-memory" aria-label="联系学习记忆" title="只用本书确认过的记忆，可指定一条或关闭" hidden></select>
+                <div class="coach-actions" hidden>
+                  <button type="button" class="coach-study" title="填入阅读路线、易混点和自测问题，发送后才会请求伴学">本节导读</button>
+                  <button type="button" class="coach-draw" title="填入 /旁批 指令，发送后直接落笔并讲解；删去前缀可先预览">圈画重点</button>
+                  <button type="button" class="coach-book" aria-pressed="false" title="仅本次：允许在本书检索，向模型提供标题和命中片段">全书检索</button>
+                </div>
+                <div class="coach-composer">
+                  <textarea aria-label="向伴学提问" rows="1" maxlength="4000" placeholder="问问这章…"></textarea>
+                  <button class="coach-send" type="submit" aria-label="问伴学" title="发送（Enter；Shift+Enter 换行）" disabled>
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-5 5 5-5 5 5"/></svg>
+                  </button>
+                </div>
+              </form>
+            </section>
+            <nav class="sidebar-tabs" aria-label="侧栏视图">
+              <button type="button" data-panel="toc" aria-controls="notebook-index" aria-label="章节目录" title="目录" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1"/></svg>
+              </button>
+              <button type="button" data-panel="annotations" aria-controls="reader-annotations" aria-label="批注" title="批注" aria-pressed="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12v7H5V5h8m-4 11 3.6-.6L21 7l-3-3-8.4 8.4L9 16zm6.5-9.5 3 3"/></svg>
+              </button>
+              <button type="button" data-panel="coach" aria-controls="reader-coach" aria-label="伴学问答" title="Agent · 伴学问答" aria-pressed="false">
+                <img src="/src/assets/mark-github-16.svg" alt="" width="18" height="18">
+              </button>
+            </nav>
+          </aside>
+          <div class="chapter-spread">
+            <div class="notebook-panel panel-right">
+            <article class="reader-leaf" aria-labelledby="chapter-title">
+              <h2 id="chapter-title"></h2>
+              <div class="reader-page">
+                <div class="reader-content"></div>
+                <svg class="reader-ink" aria-hidden="true"><path /></svg>
+              </div>
+            </article>
+            </div>
+          </div>
+          <div class="pdf-stage pdf-only">
+            <div class="pdf-scroll" tabindex="0" aria-label="PDF 连续阅读"><div class="pdfViewer"></div></div>
+            <p class="pdf-loading" role="status" hidden></p>
+            <div class="ink-selection" hidden>
+              <button type="button">问选段</button><button type="button">旁批选段</button>
+              <button type="button" data-study="save">没弄懂</button><button type="button" data-study="quiz" title="保存为学习线索，并结合本章出一道题">考考我</button>
+            </div>
+          </div>
+        <footer class="reader-footer" aria-label="翻页">
+          <span class="reader-footer-label"></span>
+          <div class="reader-pagination">
+            <button class="turn-corner turn-previous" type="button" aria-label="翻到上一章" hidden>‹</button>
+            <output class="reader-position" aria-live="polite"></output>
+            <form class="pdf-jump pdf-only">
+              <input type="number" min="1" required aria-label="跳到 PDF 页码" title="输入页码后回车"> / <span></span>
+            </form>
+            <button class="turn-corner turn-next" type="button" aria-label="翻到下一章" hidden>›</button>
+          </div>
+          <div class="pdf-zoom pdf-only">
+            <button type="button" data-zoom="-1" aria-label="缩小" title="缩小">−</button>
+            <button type="button" class="pdf-fit" title="适应宽度" aria-label="适应宽度">100%</button>
+            <button type="button" data-zoom="1" aria-label="放大" title="放大">＋</button>
+            <button type="button" class="pdf-whole" title="适应整页" aria-label="适应整页">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1 6V2h4M15 2h4v4M1 14v4h4m10 0h4v-4M6 5h8v10H6Z"/></svg>
+            </button>
+            <button type="button" class="pdf-spread" aria-pressed="false" title="切换单双页">双页</button>
+          </div>
+        </footer>
+        </section>
+      </div>
+      <div class="paper-corner">
+        <div class="paper-curl-art" aria-hidden="true"></div>
+        <button class="paper-corner-toggle" type="button" aria-label="纸窗卷角" aria-controls="reader-paper-actions" aria-expanded="false"></button>
+        <div id="reader-paper-actions" class="paper-corner-actions" aria-label="纸窗操作" hidden>
+          <button type="button" data-paper-action="fold" aria-label="折起阅读窗"></button>
+          <button type="button" data-paper-action="unfold" aria-label="展开阅读窗"></button>
+          <button type="button" data-paper-action="discard" aria-label="返回目录册" title="丢掉阅读窗"></button>
+        </div>
+      </div>
+    </dialog>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

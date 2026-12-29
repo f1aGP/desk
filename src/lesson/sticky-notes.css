@@ -1,0 +1,25 @@
+/* Web adaptation of DEsk's agd_pad / stick_paper. MIT: public/licenses/DEsk-MIT.txt. */
+.sticky-pads { display: flex; justify-content: space-between; gap: 8px; margin: 12px 2px 16px; }
+.sticky-pads button, .thread-pin {
+  --edge: color-mix(in srgb,var(--sticky-paper) 82%,black);
+  position: relative; padding: 0; aspect-ratio: 1; border: 0; background: var(--edge); border-radius: 1px;
+  box-shadow: .35px 1px var(--edge), .8px 2px color-mix(in srgb,var(--edge) 89%,black), 1px 4px 4px #38271036;
+  transition: translate .16s ease;
+}
+.sticky-pads button { flex: 0 1 30px; }
+.sticky-pads button:disabled { cursor: default; }
+.sticky-pads button[aria-pressed=true] { outline: 1px solid #8e7957; outline-offset: 4px; }
+.sticky-pads button::before, .thread-pin::before {
+  content: ''; position: absolute; inset: 0; border-radius: 1px; background: linear-gradient(#0000000d 24%,transparent 25%,#00000009),var(--sticky-paper);
+  clip-path: polygon(0 0,100% 0,100% 100%,100% 100%,0 100%); transition: clip-path .18s;
+}
+.sticky-pads button::after, .thread-pin::after {
+  content: ''; position: absolute; bottom: 0; right: 0; width: 31%; height: 34%; background: linear-gradient(135deg,white,#fff2 60%), var(--sticky-paper);
+  clip-path: polygon(100% 10%,20% 0,0 100%); transform-origin: right bottom; transform: scale(0); transition: transform .18s;
+}
+.sticky-pads button:enabled:is(:hover,:focus-visible,[aria-pressed=true]), .thread-pin:hover { translate: -1px -2px; }
+.sticky-pads button:enabled:is(:hover,:focus-visible,[aria-pressed=true])::before, .thread-pin::before { clip-path: polygon(0 0,100% 0,100% 70%,70% 100%,0 100%); }
+.sticky-pads button:enabled:is(:hover,:focus-visible,[aria-pressed=true])::after, .thread-pin::after { transform: scale(1); }
+@media (prefers-reduced-motion: reduce) {
+  .sticky-pads button, .sticky-pads button::before, .sticky-pads button::after, .thread-pin { transition: none; }
+}

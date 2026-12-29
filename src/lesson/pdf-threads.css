@@ -1,0 +1,34 @@
+.thread-pin { position: absolute; z-index: 4; right: 5px; width: 24px; height: 24px; rotate: 4deg; }
+.thread-pin::before { background: linear-gradient(#0001 24%,transparent 25%), linear-gradient(#534e4355 0 0) 44% 47% / 52% 1px no-repeat, linear-gradient(#534e4355 0 0) 35% 64% / 36% 1px no-repeat, var(--sticky-paper); }
+.thread-pin[aria-expanded=true] { rotate: 0deg; outline: 1px solid #947447; outline-offset: 3px; }
+.thread-line { position: absolute; z-index: 2; pointer-events: none; height: 3px; opacity: .85; mix-blend-mode: multiply; }
+.thread-index { margin: 14px 2px; font-size: 13px; color: #433d34; border-bottom: 1px solid var(--reader-border); padding-bottom: 12px; }
+.thread-list { font-size: 12px; color: #706c65; }
+.thread-list button { width: 100%; display: block; padding: 6px 10px; margin: 6px 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-left: 4px solid var(--sticky-paper); border-radius: 2px; color: #38332c; font: inherit; font-size: 13px; background: color-mix(in srgb,var(--sticky-paper) 20%,white); }
+.thread-list button:hover { background: color-mix(in srgb,var(--sticky-paper) 40%,white); }
+.thread-list small { display: block; margin-bottom: 3px; color: #686157; }
+.has-thread .coach-heading, .thread-sheet .coach-heading { background: color-mix(in srgb,var(--sticky-paper) 64%,white); color: #433d34; }
+.has-thread .coach-context, .thread-sheet .coach-context { color: inherit; padding-bottom: 5px; }
+.thread-head { display: flex; padding: 4px; gap: 4px; }
+.thread-head button { border: none; background: transparent; padding: 4px 6px; color: inherit; font: inherit; font-size: 12px; border-radius: 4px; }
+.thread-head button:hover { background: #ffffff70; }
+.thread-head .thread-delete { margin-left: auto; }
+.thread-sheet {
+  --sidebar-gutter: 14px; position: absolute; z-index: 6; box-sizing: border-box; isolation: isolate;
+  width: min(460px,calc(100% - 20px)); height: min(535px,calc(100% - 20px));
+  background: color-mix(in srgb,var(--sticky-paper) 10%,white); border-radius: 4px 4px 12px 4px;
+  box-shadow: 0 9px 28px #31231229, 0 1px 5px #31231226; overflow: hidden; font-size: 15px;
+}
+.thread-sheet:not(.has-thread):not(:has(article)) { height: auto; min-height: min(174px,calc(100% - 20px)); max-height: calc(100% - 20px); }
+.thread-sheet .coach-reply { padding: 12px 17px; overscroll-behavior: contain; scrollbar-width: thin; }
+.thread-sheet .coach-reply:focus-visible { box-shadow: none; }
+.thread-sheet .coach-reply article > strong { color: #76654c; }
+.thread-sheet .coach-reply article > p { background: #ffffffa6; border-radius: 8px; padding: 6px 10px; }
+.thread-sheet .coach-context { padding: 9px 14px; font-weight: 550; }
+.thread-sheet.has-thread .coach-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.thread-sheet.has-thread .coach-context { border-bottom: 0; padding-right: 0; }
+.thread-sheet.has-thread .coach-scope button { display: none; }
+.thread-sheet .thread-head { padding: 3px 8px; }
+.thread-sheet .coach-scope { border-color: #bba571; color: #625c51; }
+.thread-sheet #chapter-question { padding-bottom: 13px; }
+.thread-sheet .coach-composer { border-radius: 9px; }

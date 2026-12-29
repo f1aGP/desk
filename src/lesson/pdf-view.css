@@ -1,0 +1,17 @@
+/* Lazy-loaded with PDF.js. Keep the viewer's global defaults below Desk's CSS. */
+@import 'pdfjs-dist/web/pdf_viewer.css' layer(pdfjs);
+
+.pdf-scroll .pdfViewer {
+  --page-border: 0 solid transparent;
+  --page-margin: 10px auto 14px;
+  --spreadHorizontalWrapped-margin-LR: 4px;
+  --page-bg-color: white;
+  box-sizing: border-box;
+  min-width: 100%; width: max-content;
+}
+.pdf-scroll .pdfViewer .page { box-shadow: 0 1px 4px #2a241526; background: white; }
+.pdf-scroll .spread { margin: 0; }
+.pdf-scroll .spread .page { margin: 10px 4px 4px; }
+.pdf-scroll .textLayer .highlight { background: #ffd53970; }
+.pdf-scroll .textLayer .highlight.selected { background: #ff862c99; }
+.pdf-scroll .textLayer ::selection { background: #709dde66; }

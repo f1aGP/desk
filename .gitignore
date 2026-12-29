@@ -1,0 +1,23 @@
+node_modules/
+dist/
+playwright-report/
+test-results/
+.env*
+!.env.example
+*.key
+*.pem
+*.p12
+*.sqlite*
+*.db
+*.log
+.DS_Store
+/data/
+/.venv/
+__pycache__/
+# Local notes, editor recovery files and coursework
+/docs/context-digest.md
+/docs/defense-script.md
+\#*\#
+.\#*
+*~
+/2_数据库课程设计题目16个-经典实例及参考资料.doc

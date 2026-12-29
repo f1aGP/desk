@@ -1,0 +1,10 @@
+@font-face {
+  font-family: 'Desk Hand';
+  src: url('./assets/desk-hand.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  --desk-hand: 'Desk Hand', 'Kaiti SC', KaiTi, serif;
+}

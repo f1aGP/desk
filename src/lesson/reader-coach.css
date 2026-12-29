@@ -1,0 +1,57 @@
+@media (min-width: 701px) {
+  /* Keep the PDF text layer stable when switching between tabs. */
+  .chapter-leaf.is-pdf { --reader-sidebar-width: clamp(288px, 26cqi, 360px); }
+}
+.reader-sidebar:has(#reader-coach:not([hidden])) .sidebar-book { height: 54px; }
+.reader-sidebar:has(#reader-coach:not([hidden])) .sidebar-book-mark { height: 38px; flex-basis: 26px; }
+#reader-coach { --coach-accent: #48675c; --coach-mute: #676960; }
+#reader-coach .coach-context { font-size: 12px; line-height: 1.45; padding-inline: 14px; }
+#reader-coach .coach-reply {
+  position: relative; font-size: 14px; line-height: 1.65; scrollbar-width: thin;
+  padding: 10px 14px 16px; overscroll-behavior: contain; user-select: text;
+}
+#reader-coach .assistant-answer { user-select: text; line-height: 1.8; }
+.coach-current + .coach-current { padding-top: 14px; border-top: 1px solid #514d4020; }
+.coach-current article > p {
+  width: fit-content; max-width: 96%; box-sizing: border-box; padding: 8px 12px;
+  margin: 4px 0 12px auto; background: #48675c12; border-radius: 12px 12px 2px 12px; color: #2d4139;
+}
+.coach-past { border-bottom: 1px solid #514d4018; font-size: 14px; }
+.coach-past > summary { color: var(--coach-mute); padding: 6px 2px; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.coach-past[open] > summary { white-space: normal; color: var(--coach-accent); font-weight: 600; }
+.coach-past + .coach-current { margin-top: 16px; }
+#reader-coach .coach-steps { color: var(--coach-mute); margin-top: 10px; font-size: 11px; }
+#reader-coach .coach-ink-links { border-color: #9caea6; margin: 8px 0; }
+.coach-follow {
+  display: flex; align-items: center; justify-content: space-between; position: sticky; top: -10px; z-index: 1;
+  background: #f7f8f3; border-radius: 6px; box-shadow: 0 1px 2px #423f3410; font-size: 12px;
+}
+.coach-follow button { padding: 6px; border: none; background: none; color: var(--coach-accent); font: inherit; cursor: pointer; }
+.coach-follow button:only-child { width: 100%; text-align: left; }
+.coach-follow button:only-child::after { content: '→'; float: right; }
+.coach-follow button:disabled { opacity: .45; cursor: default; }
+.coach-follow button:enabled:hover { text-decoration: underline; }
+.coach-citation[aria-current=step] { background: #f5dc85; color: #553c14; outline: 2px solid #e3bd52; }
+.coach-tools, .coach-trail { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; font-size: 12px; }
+.coach-tools { padding: 4px 0 10px; }
+.coach-tools button, .coach-trail button, .coach-tree summary, .coach-term {
+  background: transparent; border: 0; color: var(--coach-accent); font: inherit;
+  padding: 5px 7px; border-radius: 6px; cursor: pointer;
+}
+.coach-tools button:hover, .coach-trail button:hover, .coach-tree summary:hover, .coach-tree [aria-current] { background: #48675c14; }
+.coach-tools [data-pin] { background: #f4e8bc; color: #765729; }
+.coach-tree[open] { flex-basis: 100%; padding: 3px; background: #fff7; border-radius: 8px; min-width: 0; }
+.coach-tree button { display: block; width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.coach-trail { width: 100%; box-sizing: border-box; padding: 6px 10px; background: #48675c0e; }
+.coach-trail span { flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-weight: 600; }
+.coach-term { position: absolute; z-index: 2; color: white; background: #364e45; padding: 6px 12px; box-shadow: 0 2px 6px #342e2128; font-size: 13px; }
+#reader-coach.in-branch .coach-actions { display: none; }
+#reader-coach .coach-actions { gap: 4px; }
+#reader-coach .coach-actions button { border: 0; padding: 6px; border-radius: 6px; }
+#reader-coach .coach-study { background: #48675c14; color: #36594b; font-weight: 600; }
+#reader-coach .coach-study:hover { background: #48675c21; }
+#reader-coach .coach-composer { font-size: 14px; }
+#reader-coach .coach-send:not(:disabled) { background: var(--coach-accent); }
+.coach-welcome { padding: 18px 6px; line-height: 1.8; color: var(--coach-mute); }
+.coach-welcome strong { font: 600 18px/1.6 var(--book-serif); color: #36594b; }
+.coach-welcome p { margin: 8px 0; }

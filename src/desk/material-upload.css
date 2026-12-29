@@ -1,0 +1,41 @@
+/* Right-hand shelf bay, clear of the clock, drawer handle and shelf edge. */
+#show-material-upload {
+  inset: 49% 15.5% 27.5% 64%;
+  border-radius: 8px;
+  color: #ecdbc0;
+  font: 600 clamp(.69rem, 1.45vw, 1rem)/1.2 system-ui, sans-serif;
+}
+#show-material-upload > span {
+  display: inline-block;
+  padding: .42em .75em;
+  border: 1px solid #eed8b74d;
+  border-radius: .35em;
+  background: #211509bd;
+}
+#show-material-upload:is(:hover, :focus-visible) { background: #edd7a51a; }
+
+#material-upload {
+  box-sizing: border-box;
+  width: min(25rem, calc(100% - 2rem));
+  padding: 1.4rem;
+  border: 1px solid #947a58;
+  border-radius: .55rem;
+  background: #f2e5cb;
+  color: #332418;
+  color-scheme: light;
+  font: .95rem/1.45 system-ui, sans-serif;
+  box-shadow: 0 1rem 3rem #0008;
+}
+#material-upload::backdrop { background: #140d08b3; }
+#material-upload header { display: flex; align-items: center; justify-content: space-between; }
+#material-upload h1 { margin: 0; font-size: 1.35rem; }
+#material-upload form, #material-upload label { display: grid; gap: .4rem; min-width: 0; }
+#material-upload form { gap: .9rem; }
+#material-upload :is(button, select, input) { font: inherit; }
+#material-upload :is(select, input) { max-width: 100%; min-width: 0; }
+#material-upload select { padding: .4rem; }
+#material-upload button { cursor: pointer; }
+#material-upload button:disabled { cursor: wait; opacity: .6; }
+#material-upload .material-close { border: 0; background: none; color: inherit; padding: 0 .45rem; font-size: 1.5rem; }
+#material-upload button[type="submit"] { justify-self: start; padding: .43rem .85rem; border: 0; border-radius: .3rem; background: #563b27; color: #fff5e5; }
+#material-upload .material-status { margin: .8rem 0 0; min-height: 1.45em; overflow-wrap: anywhere; }

@@ -1,0 +1,140 @@
+/* Single-ring folio. Geometry and lighting references in docs/assets.md. */
+#chapter-noteshelf {
+  position: fixed; inset: 0; margin: auto; width: min(100vw,160svh); height: min(62.5vw,100svh);
+  max-width: none; max-height: none; padding: 0; border: 0; overflow: visible;
+  background: none; color: #eee1c8; container-type: inline-size; perspective: 160svh;
+  font: 15px/1.4 var(--desk-hand); font-synthesis: none;
+  --print: 'Noto Serif CJK SC', 'Songti SC', serif;
+  --stock: url('../assets/paper.png');
+}
+#chapter-noteshelf::backdrop { background: #140c078c; }
+.binder {
+  position: absolute; left: 29.35%; top: 42%; width: 41.29%; height: 53.11%;
+  transform-origin: 47.5% 50%; transform-style: preserve-3d;
+  --hinge: 180deg; --pages: 0; --spine: 1; --face: 0;
+}
+/* Once open, flatten both boards. Coplanar 3D layers can intercept clicks on the slip. */
+.binder:not([inert]), .binder:not([inert]) .binder-fold { transform-style: flat; }
+/* Gather the fan when reading the index, so the last sheets don't cover long names. */
+#chapter-noteshelf:not([data-turning]) .binder:not([inert]):has(.binder-index:hover, .binder-index:focus-within) .binder-sheet-slot {
+  rotate: calc(var(--angle) * -.74);
+}
+.binder-board, .binder-spine {
+  position: absolute; inset: 0;
+  background: linear-gradient(#fff0db28,#0000 42%,#10090354), url('../assets/leather-grain.webp') var(--dye);
+  border-radius: .55cqi; box-shadow: inset 0 1px 1px #ffedc869, inset 0 -2px 3px #140a05a1,
+    inset 0 0 0 1px #ffebbd35, 0 2px 0 #25170f, -3px 11px 18px #160a06a8;
+}
+.binder-board::after {
+  content: ''; position: absolute; inset: 2.45% 4%; pointer-events: none;
+  border: 1px dashed #e4d0a761; border-radius: .36cqi; box-shadow: 0 1px #160b0740;
+}
+.binder-right { left: 47.5%; border-radius: 0 .55cqi .55cqi 0; opacity: var(--face); transform-origin: left; transform: scaleX(var(--face)); }
+.binder-right::before, .binder-inside::before {
+  content: ''; position: absolute; inset: 0 auto 0 0; width: 15%; pointer-events: none;
+  background: linear-gradient(90deg,#180d066e,#fff4df0a 35%,transparent);
+}
+.binder-inside::before { left: auto; right: 0; transform: scaleX(-1); }
+.binder-fold { position: absolute; inset: 0 52.5% 0 0; transform: rotateY(var(--hinge)); transform-origin: right; transform-style: preserve-3d; }
+.binder-inside {
+  box-sizing: border-box; text-align: center; backface-visibility: hidden; border-radius: .55cqi 0 0 .55cqi;
+  font-family: var(--print); padding: 0 10% 0 7%; text-shadow: 0 1px #130b08a6;
+}
+.binder-inside h1 {
+  margin: 0; padding-top: 34%; font-size: clamp(14px,1.88cqi,32px); font-weight: 700;
+  color: #efe4cecf; letter-spacing: .07em;
+}
+.binder-total { margin: .36em 0 0; color: #efdfbfbd; font-size: clamp(10px,1cqi,17px); }
+.binder-total b { display: block; color: #ebe0c994; font: 700 clamp(30px,3.9cqi,68px)/1.1 Georgia,serif; }
+.binder-samples { margin-top: 12%; background: none; border: 0; border-bottom: 1px solid #dcc5a56b; color: #dcc5a5; font: inherit; font-size: clamp(10px,1cqi,15px); cursor: pointer; }
+/* A removable paper index keeps filenames legible without printing a menu on the leather. */
+.binder-index {
+  position: absolute; top: 54%; left: 8%; right: 10%; max-height: 37%; padding: 2.5% 3%; box-sizing: border-box;
+  overflow: auto; scrollbar-width: thin; scrollbar-color: #92795091 transparent; transform: rotate(-1.3deg);
+  text-align: left; text-shadow: none; background: linear-gradient(#fffaf05e,#bb91502e),var(--stock) #eee3c9;
+  border-radius: 1px; box-shadow: inset 0 0 7px #93663542, 0 1px #bba987, -2px 4px 6px #150b0880;
+}
+.binder-index:empty { display: none; }
+.binder-index button {
+  display: flex; align-items: baseline; gap: .55em; width: 100%; padding: .47em .18em;
+  background: none; border: 0; color: #403528; border-bottom: 1px solid #96775656; cursor: pointer;
+  font: 500 clamp(10px,.93cqi,17px)/1.42 var(--print); text-align: left;
+}
+.index-title, .sheet-title {
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.index-code { color: #8c7459; font: 600 .93em/1 Georgia,serif; }
+.binder-index button:is(:hover,[aria-current='page']) { color: #8a3627; background: #ac652511; }
+.binder-index [aria-current='page'] .index-code { color: inherit; text-decoration: underline 2px; text-underline-offset: .3em; }
+.binder-outside { transform-origin: right; transform: rotateY(180deg) scaleX(var(--face)) translateX(100%); backface-visibility: hidden; opacity: var(--face); }
+.binder-spine { inset: 0 auto 0 47.5%; width: 16%; transform: translateX(-50%) translateZ(3px); z-index: 3; display: flex; justify-content: center; align-items: start; opacity: var(--spine); pointer-events: none; }
+.binder-spine span { margin-top: 25%; width: 78%; text-align: center; color: #513e2b; padding: .6em .1em; background: var(--stock) #ded2b5; font-size: clamp(9px,1cqi,16px); }
+
+.binder-sheets { margin: 0; padding: 0; list-style: none; position: absolute; z-index: 1; isolation: isolate; inset: 6.64% 0 4.86% 52.84%; opacity: var(--pages); }
+.binder-empty { right: -4.4%; --shade: 0; }
+.binder-empty .binder-sheet:disabled { cursor: wait; }
+.binder-sheet-slot { position: absolute; inset: 0 -9.3% 0 0; transform-origin: 5.2% 7.7%; transform: rotate(var(--angle)); }
+.binder-sheet {
+  position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden;
+  background: radial-gradient(circle at 5.2% 7.7%, #34261b 0 1.5%, #9a856347 1.7%, transparent 2.2%),
+    linear-gradient(rgba(36,22,12,var(--shade)),rgba(36,22,12,var(--shade))),
+    radial-gradient(ellipse at 45% 42%, #fff5d510, #79563136), var(--stock) #ede7db;
+  border: 1px solid #ad9b7e; border-radius: 3px; color: #31291e; text-align: center;
+  box-shadow: inset -4px 0 9px #7246181a, -3px 5px 6px #261a147a; font: 600 1em/1.2 var(--print); cursor: pointer;
+  transform-origin: 5.2% 7.7%;
+  @media (prefers-reduced-motion: no-preference) { transition: transform .23s ease-out, filter .23s; }
+}
+.binder-sheet:is(:hover,:focus-visible) { filter: brightness(1.04); transform: rotate(-1.8deg); }
+.binder-sheet:focus-visible { outline: 2px solid #845832; outline-offset: -4px; }
+.binder-sheet span { position: absolute; }
+.sheet-code { top: 7%; right: 9%; color: #916043; font: 600 clamp(8px,.83cqi,15px) Georgia,serif; letter-spacing: .09em; }
+.sheet-mark {
+  display: grid; place-items: center; top: 18%; left: 28%; width: 44%; aspect-ratio: 1; transform: rotate(-3deg);
+  color: #883c31; font: bold clamp(20px,3.4cqi,66px)/1 Georgia,serif;
+  border: .16cqi solid; border-radius: 50%; outline: 1px dashed; outline-offset: -.51cqi; mix-blend-mode: multiply;
+}
+.binder-sheet-slot:nth-child(even) .sheet-mark { color: #395b66; transform: rotate(4deg); }
+.sheet-title { left: 8%; right: 8%; top: 60%; transform: translateY(-50%); font-size: clamp(11px,1.52cqi,28px); line-height: 1.28; text-wrap: balance; }
+.sheet-caption { top: 70%; left: 16%; right: 16%; padding-top: .55em; border-top: 1px solid #975d4785; font-size: clamp(9px,.98cqi,16px); font-weight: 400; color: #725846; }
+.sheet-foot { bottom: 4%; left: 8%; right: 7%; text-align: left; font-size: clamp(8px,.82cqi,14px); font-weight: 400; color: #654c39; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.binder-ring {
+  position: absolute; z-index: 2; top: 13.45%; left: 55.52%; transform: translate(-50%,-50%); width: 1.85cqi;
+  aspect-ratio: 1; box-sizing: border-box; border: max(2px,.25cqi) solid #bfae8c; border-right-color: #78634e;
+  border-top-color: #fff3d6; border-radius: 50%; box-shadow: 0 0 0 1px #604321a1, -1px 3px 3px #251c1588, inset 1px 1px 2px #38291398;
+  opacity: var(--pages); pointer-events: none;
+}
+.binder-controls {
+  position: absolute; display: flex; align-items: center; gap: .32em; justify-content: center; left: 50%; bottom: 60%;
+  transform: translateX(-50%); color: #f0d4a9; font: 600 clamp(12px,1.05cqi,17px)/1.5 var(--print); white-space: nowrap;
+}
+#chapter-noteshelf button:not(.binder-sheet):focus-visible { outline: 2px solid #c98948; outline-offset: 1px; }
+.binder-controls button {
+  cursor: pointer; border: 0; border-radius: 2px; background: var(--stock) #ead4aa; color: #523a26; padding: .32em .85em;
+  box-shadow: 0 2px #876c4c, -1px 4px 6px #140b04b0; font: inherit;
+}
+.binder-controls button[data-step] { font: 1.6em/1 Georgia,serif; padding: .14em .42em .22em; }
+.binder-controls button:enabled:hover { color: #8a3627; filter: brightness(1.09); }
+.binder-controls button:disabled { opacity: .45; }
+.binder-controls output { min-width: 3.7em; text-align: center; font-family: Georgia,serif; text-shadow: 0 1px 3px #0d0603; }
+.binder-close { margin-right: .65em; transform: rotate(-1.8deg); }
+.binder-add { margin-left: .65em; transform: rotate(1.5deg); }
+@media (max-width: 700px) {
+  #chapter-noteshelf { height: 100svh; width: 100vw; }
+  .binder { left: 7%; top: 28%; width: 82%; height: min(72vw,53svh); }
+  .binder-controls { bottom: 75%; font-size: clamp(11px,3.1vw,15px); }
+  .binder-add, .binder-close { margin: 0; }
+  .binder-inside h1 { padding-top: min(20%,7svh); }
+  .binder-total b { font-size: min(8vw,10svh); }
+  .binder-index { top: 49%; max-height: 44%; }
+  .binder-index button { min-height: 28px; }
+  .binder-ring { width: 2.7cqi; }
+  .sheet-mark { font-size: 6cqi; }
+}
+body:has(#binder-view[open]:not([data-motion=fold],[data-motion=throw])) #chapter-noteshelf,
+body:has(#binder-view[open]:not([data-motion=fold],[data-motion=throw])) #chapter-noteshelf::backdrop {
+  visibility: hidden; opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .binder-sheet-slot { transition: rotate .28s ease-out; }
+  #chapter-noteshelf, #chapter-noteshelf::backdrop { transition: opacity .25s, visibility .25s; }
+}
