@@ -315,7 +315,9 @@ def run(doc):
     number = int(sys.argv[2])
     result = None
     if 1 <= number <= len(doc):
-        if len(sys.argv) == 4 and sys.argv[3] == 'index':
+        if len(sys.argv) == 4 and sys.argv[3] == 'page_count':
+            result = len(doc)
+        elif len(sys.argv) == 4 and sys.argv[3] == 'index':
             result = book_index(doc)['entries']
         elif len(sys.argv) == 5 and sys.argv[3] == 'book':
             result = book_search(doc, sys.argv[4])

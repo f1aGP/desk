@@ -27,6 +27,7 @@ type StudyCard struct {
 	Version   string       `json:"version,omitempty"`
 	Lesson    *StudyLesson `json:"lesson,omitempty"`
 	Quiz      *StudyQuiz   `json:"quiz,omitempty"`
+	More      []StudyQuiz  `json:"more,omitempty"` // Remaining questions after Quiz, in display order.
 	Attempts  []StudyQuiz  `json:"attempts,omitempty"`
 	Memory    string       `json:"memory,omitempty"` // Student-approved cue, never inferred from chat.
 	Review    *Review      `json:"review,omitempty"` // Computed for display, not a grade.
@@ -42,6 +43,8 @@ type StudyLesson struct {
 }
 
 type StudyQuiz struct {
+	Round      int          `json:"round,omitempty"` // Revision at generation. Legacy single questions have no round.
+	Number     int          `json:"number,omitempty"`
 	Question   string       `json:"question"`
 	Choices    []string     `json:"choices"`
 	Correct    int          `json:"correct,omitempty"` // 1-based; never sent while unanswered.
@@ -51,12 +54,30 @@ type StudyQuiz struct {
 	AnsweredAt int64        `json:"answered_at,omitempty"`
 }
 
+func (c StudyCard) PendingQuizzes() []StudyQuiz {
+	if c.Quiz == nil {
+		return nil
+	}
+	return append([]StudyQuiz{*c.Quiz}, c.More...)
+}
+
+func (c *StudyCard) SetPending(pending []StudyQuiz) {
+	c.Quiz, c.More = nil, nil
+	if len(pending) > 0 {
+		c.Quiz, c.More = &pending[0], pending[1:]
+	}
+}
+
 // Only expose the exercise, not its key, rationale or answer-bearing quotes.
 func (c StudyCard) StudentView() StudyCard {
 	c.Version = ""
 	c.Review = c.ReviewPlan()
-	if q := c.Quiz; q != nil {
-		c.Quiz = &StudyQuiz{Question: q.Question, Choices: q.Choices}
+	if c.Quiz != nil {
+		pending := c.PendingQuizzes()
+		for i, q := range pending {
+			pending[i] = StudyQuiz{Round: q.Round, Number: q.Number, Question: q.Question, Choices: q.Choices}
+		}
+		c.SetPending(pending)
 	}
 	return c
 }

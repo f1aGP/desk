@@ -1,0 +1,46 @@
+.ink-tools .pen-toggle {
+  display: flex; align-items: center; gap: 5px; width: auto; padding: 4px 9px;
+  color: #433b35; font-size: 13px; border-radius: 7px;
+}
+.ink-tools .pen-toggle svg, .reader-header .pen-tray svg { width: 17px; height: 17px; }
+.reader-header .pen-toggle[aria-pressed=true] { color: white; background: #396451; }
+.reader-header .pen-toggle:disabled, .pen-tray button:disabled { opacity: .35; cursor: default; }
+.is-writing .reader-running-title { display: none; }
+.pen-tray:not([hidden]) { display: flex; flex: 1; justify-content: center; align-items: center; gap: 2px; }
+.pen-tray i { width: 1px; height: 17px; margin-inline: 7px; background: #302c2826; }
+.reader-header .pen-tray button { width: 30px; height: 30px; border-radius: 50%; color: #44423f; }
+.pen-tray [data-pen]::before, .pen-tray [data-weight]::before {
+  content: ''; display: block; border-radius: 50%; width: var(--size,16px); aspect-ratio: 1;
+  background-color: var(--swatch,#3b414a);
+}
+.reader-header .pen-tray [data-pen][aria-pressed=true] { background: transparent; }
+.pen-tray [data-pen][aria-pressed=true]::before { outline: 1.5px solid var(--swatch); outline-offset: 3px; }
+.pen-tray [aria-pressed=true]:not([data-pen]) { background: #deebe4; color: #2d604b; }
+.pen-status:not(:empty) {
+  position: absolute; z-index: 7; bottom: 12px; left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: 85%; border-radius: 16px; padding: 5px 12px;
+  background: #32453dee; color: white; font-size: 12px; pointer-events: none;
+}
+.pen-status.failed:not(:empty) { background: #853d2c; }
+.pdfViewer .writing-layer {
+  position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden;
+  z-index: 3; fill: none; stroke-linecap: round; stroke-linejoin: round;
+  pointer-events: none; user-select: none;
+}
+.is-writing .pdfViewer .writing-layer { z-index: 5; pointer-events: all; touch-action: none; cursor: crosshair; }
+.is-erasing .pdfViewer .writing-layer {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18'%3E%3Ccircle cx='9' cy='9' r='8' stroke='%23666' fill='white' fill-opacity='.65'/%3E%3C/svg%3E") 9 9, crosshair;
+}
+@container (max-width: 950px) {
+  .is-writing .reader-header { background: white; }
+  .is-writing .notebook-controls, .is-writing .ink-tools button:not(.pen-toggle) { display: none; }
+}
+@container (max-width: 470px) {
+  .is-writing .pen-tray { gap: 0; }
+  .is-writing .pen-tray button { width: min(7.4cqi,30px); }
+  .is-writing .pen-tray i { margin-inline: 2px; }
+  .is-writing .pen-toggle { padding-inline: 6px; }
+  .is-writing .pen-toggle svg { display: none; }
+  .is-pdf:not(.is-writing) .ink-tools { gap: 0; margin: 0; }
+  .is-pdf:not(.is-writing) .ink-tools button { padding-inline: 4px; }
+}

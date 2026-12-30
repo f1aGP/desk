@@ -99,12 +99,38 @@
             </button>
           </nav>
           <h1 id="binder-title" class="reader-running-title"></h1>
+          <div class="pen-tray" id="pen-tray" role="group" aria-label="手写工具" hidden>
+            <button type="button" data-pen="#253042" aria-label="墨黑" title="墨黑"></button>
+            <button type="button" data-pen="#245cc5" aria-label="蓝色" title="蓝色"></button>
+            <button type="button" data-pen="#c54035" aria-label="朱红" title="朱红"></button>
+            <i></i>
+            <button type="button" data-weight="1.6" aria-label="细笔" title="细笔"></button>
+            <button type="button" data-weight="2.7" aria-label="中笔" title="中笔"></button>
+            <button type="button" data-weight="4.5" aria-label="粗笔" title="粗笔"></button>
+            <i></i>
+            <button type="button" class="pen-erase" aria-label="橡皮擦" title="整笔擦除，点颜色切回书写">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15 10-11a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-9 10H8l-4-4a2 2 0 0 1 0-2ZM8 11l8 7m-5 3h10"/></svg>
+            </button>
+            <button type="button" class="pen-undo" aria-label="撤销手写" title="撤销手写 (Ctrl / ⌘ Z)" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12" transform="translate(0 -1)"/></svg>
+            </button>
+            <button type="button" class="pen-redo" aria-label="重做手写" title="重做手写 (Ctrl / ⌘ Shift Z)" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12" transform="translate(24 -1) scale(-1 1)"/></svg>
+            </button>
+          </div>
           <div class="ink-tools pdf-only">
+            <button type="button" class="pen-toggle" aria-pressed="false" aria-controls="pen-tray" title="在 PDF 上手写" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15 9-9 5 5-9 9-6 1Zm9-9 2.5-2.5a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L18 11M4 15l5 5"/></svg>
+              <span>手写</span>
+            </button>
             <button class="ink-visibility" type="button" title="隐藏旁批笔迹" aria-label="隐藏旁批笔迹" hidden>
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>
             </button>
-            <button type="button" class="ink-open" aria-controls="pdf-ink-panel" aria-pressed="false">
-              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 17l2-6L16 2l4 4-11 10-6 1Zm10-12 4 4M3 21q5-2 10-1t8-1"/></svg>AI 旁批
+            <button type="button" class="ink-open" aria-controls="pdf-ink-panel" aria-pressed="false" title="AI 旁批" aria-label="AI 旁批">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 17l2-6L16 2l4 4-11 10-6 1Zm10-12 4 4M3 21q5-2 10-1t8-1"/></svg>
+            </button>
+            <button type="button" class="points-open" aria-controls="pdf-ink-panel" aria-pressed="false">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h7m-4 7h4m-4 7h4M14 5h7m-7 7h7m-7 7h7M3 5v14h3m-3-7h3"/></svg>段落拆解
             </button>
           </div>
           <button class="coach-pen" type="button" aria-label="笔" title="圈选文字" aria-pressed="false" hidden>
@@ -181,12 +207,18 @@
                 <p class="coach-status" role="status"></p>
                 <div class="coach-scope" hidden><span></span><button type="button" aria-label="取消提问选段">×</button></div>
                 <select class="coach-memory" aria-label="联系学习记忆" title="只用本书确认过的记忆，可指定一条或关闭" hidden></select>
-                <div class="coach-actions" hidden>
-                  <button type="button" class="coach-study" title="填入阅读路线、易混点和自测问题，发送后才会请求伴学">本节导读</button>
-                  <button type="button" class="coach-draw" title="填入 /旁批 指令，发送后直接落笔并讲解；删去前缀可先预览">圈画重点</button>
-                  <button type="button" class="coach-book" aria-pressed="false" title="仅本次：允许在本书检索，向模型提供标题和命中片段">全书检索</button>
-                </div>
+                <div class="coach-attachments" hidden aria-label="本次引用"></div>
                 <div class="coach-composer">
+                  <details class="coach-shortcuts" hidden>
+                    <summary aria-label="伴学工具" title="导读、圈画重点、全书检索">
+                      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>
+                    </summary>
+                    <div class="coach-actions">
+                      <button type="button" class="coach-study" title="填入阅读路线、易混点和自测问题，发送后才会请求伴学">本节导读</button>
+                      <button type="button" class="coach-draw" title="填入 /旁批 指令，发送后直接落笔并讲解；删去前缀可先预览">圈画重点</button>
+                      <button type="button" class="coach-book" aria-pressed="false" title="仅本次：允许在本书检索，向模型提供标题和命中片段">全书检索</button>
+                    </div>
+                  </details>
                   <textarea aria-label="向伴学提问" rows="1" maxlength="4000" placeholder="问问这章…"></textarea>
                   <button class="coach-send" type="submit" aria-label="问伴学" title="发送（Enter；Shift+Enter 换行）" disabled>
                     <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-5 5 5-5 5 5"/></svg>
@@ -220,9 +252,11 @@
           <div class="pdf-stage pdf-only">
             <div class="pdf-scroll" tabindex="0" aria-label="PDF 连续阅读"><div class="pdfViewer"></div></div>
             <p class="pdf-loading" role="status" hidden></p>
+            <div class="pen-status" role="status"></div>
             <div class="ink-selection" hidden>
-              <button type="button">问选段</button><button type="button">旁批选段</button>
-              <button type="button" data-study="save">没弄懂</button><button type="button" data-study="quiz" title="保存为学习线索，并结合本章出一道题">考考我</button>
+              <button type="button">问选段</button><button type="button" class="points-select">拆要点</button><button type="button">旁批选段</button>
+              <button type="button" class="quote-attach" title="点击引用，或把选中文字拖到左栏">引用</button>
+              <button type="button" data-study="save">没弄懂</button><button type="button" data-study="quiz" title="用选段里的知识点出 3 道新情境题，复核后保存为页边便签">考考我</button>
             </div>
           </div>
         <footer class="reader-footer" aria-label="翻页">

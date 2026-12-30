@@ -1,5 +1,6 @@
 import { AnnotationEditorType, AnnotationMode, getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { setupWriting } from './pdf-writing.js';
 import './pdf-view.css';
 
 GlobalWorkerOptions.workerSrc = worker;
@@ -21,6 +22,7 @@ export async function loadPDF(book, leaf, { rendered, changed, navigate, coverRe
     import('pdfjs-dist/web/pdf_viewer.mjs'), book.loading.promise, position,
   ]);
   if (signal.aborted) return;
+  const mountWriting = setupWriting(leaf, book, pdf.fingerprints.join(':'));
   const eventBus = new EventBus();
   const linkService = new PDFLinkService({ eventBus, ignoreDestinationZoom: true });
   const findController = new PDFFindController({ linkService, eventBus });
@@ -71,8 +73,12 @@ export async function loadPDF(book, leaf, { rendered, changed, navigate, coverRe
   on('updateviewarea', updateHeading);
   function layout() {
     if (!ready || !container.clientWidth) return;
-    const gutter = !double && container.clientWidth >= 680 && book.ink.hasNotes ? 188 : 0;
-    pages.style.setProperty('--ink-gutter', `${gutter}px`);
+    const points = book.ink.showPoints;
+    const size = points ? Math.min(356, Math.max(236, container.clientWidth * .30))
+      : Math.min(240, Math.max(188, container.clientWidth * .21));
+    const gutter = !double && container.clientWidth >= 680 && book.ink.hasNotes ? Math.round(size) : 0;
+    pages.style.setProperty('--ink-gutter', `${points ? 0 : gutter}px`);
+    pages.style.setProperty('--point-gutter', `${points ? gutter : 0}px`);
     if (!fit) return;
     const page = pageView(current());
     const width = (container.clientWidth - gutter - (double ? 40 : 20)) / (double ? 2 : 1);
@@ -129,6 +135,7 @@ export async function loadPDF(book, leaf, { rendered, changed, navigate, coverRe
     source.canvas.setAttribute('aria-label', `PDF 第 ${pageNumber} 页`);
     if (pageNumber === 1) coverReady(source.canvas);
     rendered(source.div, pageNumber);
+    void mountWriting(source.div, pageNumber, source.viewport);
   });
   const showCount = ({ matchesCount, state }) => {
     if (!query) return;

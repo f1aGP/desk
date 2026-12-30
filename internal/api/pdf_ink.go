@@ -111,7 +111,7 @@ func pdfFailure(err error) (int, string) {
 	case errors.Is(err, domain.ErrMissing):
 		return http.StatusNotFound, "找不到这一页"
 	}
-	for _, safe := range []error{agent.ErrModelFiltered, agent.ErrModelTruncated, agent.ErrInvalidTool, agent.ErrInvalidSource, agent.ErrToolBudget, agent.ErrInkRequest, agent.ErrInkNoTool, agent.ErrInkNoMatch, agent.ErrInkFailed} {
+	for _, safe := range []error{agent.ErrModelFiltered, agent.ErrModelTruncated, agent.ErrInvalidTool, agent.ErrInvalidSource, agent.ErrQuizFormat, agent.ErrQuizSource, agent.ErrQuizReview, agent.ErrToolBudget, agent.ErrInkRequest, agent.ErrInkNoTool, agent.ErrInkNoMatch, agent.ErrInkFailed, agent.ErrPoints} {
 		if errors.Is(err, safe) {
 			return http.StatusBadGateway, safe.Error()
 		}

@@ -1,6 +1,8 @@
-import { drawInk, inkColors } from './pen-strokes.js';
+import { drawInk, inkColors, previewStroke } from './pen-strokes.js';
 import { setupStudy } from './pdf-study.js';
+import { drawPoints, pointIndex } from './pdf-points.js';
 import { setupThreads, threadURL } from './pdf-threads.js';
+import { setupQuoteDrag } from './pin-drag.js';
 import './pdf-ink.css';
 
 const prompts = [
@@ -37,8 +39,18 @@ export function setupInk(leaf, book, show) {
   const scroll = $('.pdf-scroll'), selection = $('.ink-selection');
   const excerpt = $('.ink-scope'), clear = excerpt.querySelector('button'), send = $('.ink-send');
   const coachScope = $('.coach-scope'), cancelScope = coachScope.querySelector('button');
-  const actions = $('.coach-actions'), fullBook = $('.coach-book'), memory = $('.coach-memory');
+  const actions = $('.coach-shortcuts'), fullBook = $('.coach-book'), memory = $('.coach-memory');
   let batches = [], busy = true, visible = true, sample, scope, searchBook = false;
+  let points = false, selectedPoint;
+  const pointVersions = new Map();
+  const isBreakdown = batch => batch.marks[0]?.kind === 'point';
+  function mode(next) {
+    points = next;
+    selectedPoint = null;
+    panel.classList.toggle('is-points', points);
+    panel.setAttribute('aria-label', points ? '段落拆解' : 'AI 旁批');
+  }
+  mode(false);
   const draft = (value, prefix = '') => {
     const text = $('#reader-coach textarea');
     if (busy || text.readOnly) return;
@@ -72,17 +84,25 @@ export function setupInk(leaf, book, show) {
     else CSS.highlights?.delete('desk-ink-scope');
     coachScope.hidden = excerpt.hidden = !scope;
     coachScope.querySelector('span').textContent = excerpt.querySelector('span').textContent = scope ? `第 ${scope.page} 页 · ${scope.text}` : '';
-    form.querySelector('small').textContent = scope ? '仅发送核对过的选段和指令给模型' : '提交后仅发送本页文字和指令给模型';
     status.textContent = scope?.tooLong ? '选段超过 600 字，请缩短后重新划选。' : '';
     controls();
   }
-  const latest = () => sample?.page === book.page ? sample : batches.findLast(b => b.page === book.page);
-  const all = () => sample ? [...batches, sample] : batches;
+  const all = () => {
+    const result = batches.filter(b => isBreakdown(b) === points);
+    if (!points && sample) result.push(sample);
+    return result;
+  };
+  const latest = () => !points && sample?.page === book.page ? sample : batches.findLast(b => b.page === book.page && isBreakdown(b) === points);
   function controls() {
     threads.controls();
     undo.disabled = busy || !latest();
     const away = scope && scope.page !== book.page;
-    send.textContent = away ? `回到第 ${scope.page} 页` : scope ? '批注选段' : '批注本页';
+    send.textContent = away ? `回到第 ${scope.page} 页` : points ? (scope ? '拆解选段' : '拆解本页') : scope ? '批注选段' : '批注本页';
+    form.querySelector('small').textContent = points ? `提交后只发送${scope ? '核对过的选段' : '本页文字'}，要点保存在本书。`
+      : scope ? '仅发送核对过的选段和指令给模型' : '提交后仅发送本页文字和指令给模型';
+    clear.title = points ? '取消选段，改拆本页' : '取消选段，改批本页';
+    clear.setAttribute('aria-label', clear.title);
+    $('.ink-open').disabled = $('.points-open').disabled = busy;
     send.disabled = busy || !book.page || Boolean(scope?.tooLong);
     preview.disabled = send.disabled || Boolean(away);
     clear.disabled = cancelScope.disabled = input.readOnly = busy;
@@ -90,7 +110,7 @@ export function setupInk(leaf, book, show) {
     actions.hidden = Boolean(scope) || !book.page || signal.aborted;
     memory.disabled = busy || actions.hidden;
     fullBook.setAttribute('aria-pressed', String(searchBook));
-    for (const button of actions.children) button.disabled = busy || (searchBook && button !== fullBook);
+    for (const button of actions.querySelectorAll('button')) button.disabled = busy || (searchBook && button !== fullBook);
     $('.coach-study').textContent = book.heading?.section ? '本节导读' : '本页导读';
     if (book.page) $('.coach-context').textContent = scope
       ? scope.thread?.message_id ? `第 ${scope.page} 页 · 书上问答`
@@ -99,7 +119,7 @@ export function setupInk(leaf, book, show) {
       : searchBook ? '仅本次 · 可检索全书，向模型提供标题和命中片段。'
       : `第 ${book.page} 页 · ${book.heading?.text ?? '可指定章节、回查原文和旁批'}`;
     toggle.hidden = !all().length;
-    toggle.title = visible ? '隐藏旁批笔迹' : '显示旁批笔迹';
+    toggle.title = (visible ? '隐藏' : '显示') + (points ? '段落要点' : '旁批笔迹');
     toggle.setAttribute('aria-label', toggle.title);
     toggle.classList.toggle('is-off', !visible);
     $('.ink-page').textContent = book.page ?? '…';
@@ -107,10 +127,14 @@ export function setupInk(leaf, book, show) {
   }
   function paint(surface, animate = false) {
     const pages = surface ? [surface] : scroll.querySelectorAll('.page:has(canvas)');
+    const active = visible ? all() : [];
     for (const page of pages) {
       const number = Number(page.dataset.pageNumber);
-      const marks = visible ? all().filter(b => b.page === number).flatMap(b => b.marks) : [];
-      drawInk(page, marks, animate && number === book.page);
+      const groups = active.filter(b => b.page === number);
+      drawInk(page, points ? [] : groups.flatMap(b => b.marks), animate && number === book.page);
+      // Only one breakdown on the page at a time. Older ones remain in the index.
+      const version = pointVersions.get(number);
+      drawPoints(page, points && (groups.includes(version) ? version : groups.at(-1)), selectedPoint);
       study.paint(page);
       threads.paint(page);
     }
@@ -122,8 +146,12 @@ export function setupInk(leaf, book, show) {
     const surface = $(`.page[data-page-number="${page}"]`);
     if (!surface) return;
     scroll.scrollTop = surface.offsetTop + Math.max(0, mark.rect[1] * surface.clientHeight - scroll.clientHeight * .28);
-    scroll.querySelector('.coach-source-focus')?.remove();
-    if (reference) {
+    scroll.querySelector('.coach-source-focus, .ink-candidate')?.remove();
+    if (reference && mark.kind && inkColors[mark.color]) {
+      const candidate = previewStroke(surface, mark);
+      surface.append(candidate);
+      setTimeout(() => candidate.remove(), 4000);
+    } else if (reference) {
       const [x, y, right, bottom] = mark.rect;
       const highlight = document.createElement('div');
       highlight.className = 'coach-source-focus';
@@ -133,9 +161,23 @@ export function setupInk(leaf, book, show) {
     }
   }
   function refresh(animate = false) {
+    scroll.querySelector('.ink-candidate')?.remove();
     book.reader?.layout();
     paint(null, animate);
     list.replaceChildren();
+    if (points) {
+      pointIndex(list, all(), (batch, mark) => {
+        const { page } = batch;
+        pointVersions.set(page, batch);
+        selectedPoint = mark;
+        focusMark(page, mark);
+        const surface = $(`.page[data-page-number="${page}"]`);
+        if (surface?.querySelector('canvas')) paint(surface);
+        if (matchMedia('(max-width: 700px)').matches) $('.leaf-notes').click();
+      });
+      controls();
+      return;
+    }
     if (!all().length) {
       const title = document.createElement('p');
       title.textContent = '在原文旁，写下思路';
@@ -155,7 +197,7 @@ export function setupInk(leaf, book, show) {
         quote.textContent = `${batch.id ? '' : '试笔 · '}第 ${batch.page} 页　${mark.quote}`;
         row.append(quote);
         row.style.setProperty('--pen', inkColors[mark.color]);
-        if (mark.note) row.append(document.createTextNode(mark.note));
+        if (mark.note) row.append(Object.assign(document.createElement('div'), { textContent: mark.note }));
         row.onclick = () => focusMark(batch.page, mark);
         list.append(row);
       }
@@ -189,29 +231,47 @@ export function setupInk(leaf, book, show) {
       return;
     }
     const instruction = input.value.trim();
-    if (!local && !instruction) { status.textContent = '请写一条指令，或点选上面的例子。'; input.focus(); return; }
-    status.textContent = local ? '正在本地定位文字…' : `正在批注第 ${page} 页…`;
+    if (!points && !local && !instruction) { status.textContent = '请写一条指令，或点选上面的例子。'; input.focus(); return; }
+    status.textContent = points ? `正在拆解第 ${page} 页的${scope ? '选段' : '段落'}…` : local ? '正在本地定位文字…' : `正在批注第 ${page} 页…`;
     void run(async () => {
       const batch = await request(`pages/${page}/ink`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...(local ? { preview: true } : { instruction }), selection: scope?.text }) });
+        body: JSON.stringify({ ...(points ? { breakdown: true } : local ? { preview: true } : { instruction }), selection: scope?.text }) });
       if (signal.aborted) return;
-      if (!batch?.marks?.length) { status.textContent = '没有找到合适的原文，未添加笔迹。'; return; }
+      if (!batch?.marks?.length) { status.textContent = points ? '未找到适合拆解的正文。' : '没有找到合适的原文，未添加笔迹。'; return; }
       sample = local ? batch : null;
-      if (!local) { batches.push(batch); input.value = ''; setScope(null); }
+      if (!local) { batches.push(batch); if (!points) input.value = ''; setScope(null); }
+      selectedPoint = null;
+      if (points) pointVersions.delete(page);
       visible = true;
-      status.textContent = local ? '本地试笔 · 未调用模型，不保存。' : `第 ${page} 页已保存 ${batch.marks.length} 处旁批。`;
+      status.textContent = points ? `第 ${page} 页已保存 ${batch.marks.length} 条要点，指向要点查看讲解。`
+        : local ? '本地试笔 · 未调用模型，不保存。' : `第 ${page} 页已保存 ${batch.marks.length} 处旁批。`;
       refresh(true);
+      if (points) list.scrollTop = 0;
       if (page !== book.page) return;
       if (!panel.hidden && !$('.reader-sidebar').hidden && matchMedia('(max-width: 700px)').matches) $('.leaf-notes').click();
       focusMark(page, batch.marks[0]);
     });
   }
-  function open(draft) {
+  function open(draft, next = false) {
+    if (next !== points) {
+      mode(next);
+      if (!scope?.tooLong) status.textContent = '';
+      refresh();
+    }
     show(true);
     if (draft && !busy) input.value = draft;
-    input.focus({ preventScroll: true });
+    (points ? send : input).focus({ preventScroll: true });
   }
-  $('.ink-open').onclick = () => panel.hidden || $('.reader-sidebar').hidden ? open() : show(false);
+  for (const [button, next] of [[$('.ink-open'), false], [$('.points-open'), true]]) {
+    button.addEventListener('click', () => panel.hidden || $('.reader-sidebar').hidden || points !== next ? open('', next) : show(false), { signal });
+  }
+  scroll.addEventListener('pointerdown', event => {
+    if (points && !event.target.closest('.point-rail')) {
+      selectedPoint = null;
+      scroll.querySelectorAll('.point-excerpt').forEach(node => node.remove());
+      scroll.querySelectorAll('.point-rail .active').forEach(node => node.classList.remove('active'));
+    }
+  }, { signal });
   toggle.onclick = () => { visible = !visible; refresh(); };
   for (const button of [clear, cancelScope]) button.addEventListener('click', () => setScope(null), { signal });
   preview.onclick = () => submit(true);
@@ -232,7 +292,9 @@ export function setupInk(leaf, book, show) {
         batches = batches.filter(b => b !== batch);
         $('#reader-coach').dispatchEvent(new CustomEvent('desk:undo', { detail: batch.id }));
       }
-      status.textContent = `已撤销第 ${batch.page} 页这一组笔迹。`;
+      selectedPoint = null;
+      if (points) pointVersions.delete(batch.page);
+      status.textContent = `已撤销第 ${batch.page} 页这一组${points ? '要点' : '笔迹'}。`;
       refresh();
     });
   };
@@ -244,7 +306,25 @@ export function setupInk(leaf, book, show) {
   function locateThread(thread) {
     focusMark(thread.page, { rect: thread.rects[0] }, true);
   }
+  const coach = $('#reader-coach');
+  function attach(item) {
+    if (signal.aborted || busy) return;
+    const output = $('.coach-status');
+    if (scope || coach.classList.contains('in-branch')) {
+      if (!threads.floating) showCoach();
+      output.textContent = '请先返回普通问答，再组合引用。';
+      return;
+    }
+    selection.hidden = true;
+    getSelection().removeAllRanges();
+    showCoach();
+    if (searchBook) { searchBook = false; controls(); }
+    coach.dispatchEvent(new CustomEvent('desk:attach', { detail: item }));
+    return $('.coach-attachments:not([hidden])')?.getBoundingClientRect();
+  }
+  const quoteDrag = setupQuoteDrag(leaf, attach);
   const threads = setupThreads(leaf, book, request, {
+    quoteDrag,
     busy: () => busy, locate: locateThread,
     setBusy(value) { busy = value; controls(); },
     close() {
@@ -281,26 +361,46 @@ export function setupInk(leaf, book, show) {
       if (!signal.aborted) controls();
     }
   }
-  scroll.addEventListener('pointerdown', () => { selection.hidden = true; }, { signal });
-  scroll.addEventListener('scroll', () => { selection.hidden = true; }, { signal });
-  scroll.addEventListener('pointerup', () => {
-    const selected = window.getSelection();
-    const text = selected.toString().trim();
+  function selectedExcerpt() {
+    const selected = getSelection();
     const layer = selected.anchorNode?.parentElement?.closest('.textLayer');
-    if (!text || !layer || !scroll.contains(layer) || !layer.contains(selected.focusNode)) return;
+    if (selected.isCollapsed || !layer || !scroll.contains(layer) || !layer.contains(selected.focusNode)) return;
+    const text = selected.toString().trim();
+    if (!text) return;
     const surface = layer.closest('.page');
+    const page = +surface.dataset.pageNumber;
     const range = selected.getRangeAt(0).cloneRange();
-    const rect = range.getBoundingClientRect(), bounds = scroll.getBoundingClientRect();
+    const rect = range.getBoundingClientRect();
+    const top = (rect.top - surface.getBoundingClientRect().top) / surface.clientHeight;
+    const item = { page, top, colour: '#bbe0ce', title: `第 ${page} 页 · 原文`, snippet: text, ref: { page, selection: text } };
+    return { item, range, rect };
+  }
+  scroll.addEventListener('pointerdown', event => {
+    selection.hidden = true;
+    if (busy || !event.target.closest('.textLayer') || event.button !== 0 || event.shiftKey || !event.isPrimary) return;
+    const selected = selectedExcerpt();
+    if (selected && [...selected.range.getClientRects()].some(r => event.clientX >= r.left && event.clientX <= r.right &&
+      event.clientY >= r.top && event.clientY <= r.bottom)) quoteDrag.selected(event, selected.item);
+  }, { signal });
+  scroll.addEventListener('scroll', () => { selection.hidden = true; }, { signal });
+  const attachButton = $('.quote-attach');
+  scroll.addEventListener('pointerup', () => {
+    const selected = selectedExcerpt();
+    if (!selected) return;
+    const { item, range, rect } = selected;
+    const { page, selection: text } = item.ref;
+    const bounds = scroll.getBoundingClientRect();
+    quoteDrag.bind(attachButton, item, () => attach(item));
     selection.hidden = false;
     selection.style.left = `${Math.max(4, Math.min(bounds.width - selection.offsetWidth - 4, rect.left - bounds.left))}px`;
-    selection.style.top = `${Math.max(4, Math.min(bounds.height - 40, rect.bottom - bounds.top + 5))}px`;
+    selection.style.top = `${Math.max(4, Math.min(bounds.height - selection.offsetHeight - 4, rect.bottom - bounds.top + 5))}px`;
     selection.onclick = event => {
-      if (busy || !event.target.matches('button')) return;
+      if (busy || !event.target.matches('button') || event.target === attachButton) return;
       selection.hidden = true;
-      const page = +surface.dataset.pageNumber;
       if (book.page !== page) book.reader.show(page);
       if (event.target.dataset.study) {
         setScope(null);
+        window.getSelection()?.removeAllRanges();
         study.start(page, text, event.target.dataset.study);
         return;
       }
@@ -309,32 +409,38 @@ export function setupInk(leaf, book, show) {
       if (existing) return void openThread(existing, range, range);
       setScope({ page, text, range, tooLong: [...text].length > 600 }, [], ask ? rect : null);
       if (ask) $('#reader-coach textarea').focus({ preventScroll: true });
+      else if (event.target.matches('.points-select')) open('', true);
       else open(input.value.trim() ? '' : '标出重点，写一句旁批');
     };
   }, { signal });
   signal.addEventListener('abort', () => {
     selection.hidden = true;
+    attachButton.onpointerdown = attachButton.onclick = null;
     input.value = '';
     setScope(null);
     toggle.hidden = true;
     list.replaceChildren();
-    $('.ink-open').onclick = undo.onclick = preview.onclick = selection.onclick = toggle.onclick = form.onsubmit = input.onkeydown = null;
+    undo.onclick = preview.onclick = selection.onclick = toggle.onclick = form.onsubmit = input.onkeydown = null;
+    mode(false);
   }, { once: true });
   refresh();
   const inkReady = run(async () => {
     const data = await request('ink');
     if (signal.aborted) return;
     batches = data?.batches ?? [];
+    if (batches.length) mode(isBreakdown(batches.at(-1)));
     refresh();
   });
   return {
     paint, pageChanged: controls, openMemory: study.openMemory,
     dismissNote() {
+      if (study.dismiss()) return true;
       if (!threads.floating) return false;
       if (!busy) setScope(null);
       return true;
     },
     focus(batch, mark = batch.marks[0]) {
+      if (points !== isBreakdown(batch)) { mode(isBreakdown(batch)); refresh(); }
       if (batches.some(b => b.id === batch.id)) focusMark(batch.page, mark);
       else book.reader?.show(batch.page);
       if (matchMedia('(max-width: 700px)').matches && !$('.reader-sidebar').hidden) $('.leaf-notes').click();
@@ -349,21 +455,22 @@ export function setupInk(leaf, book, show) {
       return restoreLinks(data?.turns ?? []);
     },
     pinned: threads.pinned,
-    async pin(id) {
+    async pin(id, placement) {
       if (busy || scope) throw new Error('请稍候再试。');
       busy = true;
       controls();
       try {
         const saved = threads.pinned(id);
-        if (saved) locateThread(saved);
-        else await threads.pin(id);
+        if (placement || !saved) await threads.pin(id, placement);
+        else if (saved.placement) book.reader.show(saved.placement.page, saved.placement.y);
+        else locateThread(saved);
         if (matchMedia('(max-width: 700px)').matches && !$('.reader-sidebar').hidden) $('.leaf-notes').click();
       } finally {
         busy = false;
         if (!signal.aborted) controls();
       }
     },
-    async coach(text, preview, onStep, branch) {
+    async coach(text, preview, onStep, branch, attachments) {
       const page = preview?.page ?? book.page;
       if (busy || !page) throw new Error('请等页面或上一组旁批加载完成。');
       if (scope?.tooLong) throw new Error('选段超过 600 字，请缩短后重新划选。');
@@ -375,7 +482,8 @@ export function setupInk(leaf, book, show) {
       controls();
       try {
         const body = branch ? { text, branch } : preview ? { confirm: preview.token } : { text, selection: scope?.text, thread_id: scope?.thread?.id };
-        if (!preview && !scope && !branch) {
+        if (attachments?.length && !preview && !scope && !branch) body.attachments = attachments;
+        else if (!preview && !scope && !branch) {
           if (!memory.hidden && memory.value !== 'off') body.memory_id = Number(memory.value);
           if (searchBook) body.book = true;
           else if (book.heading) body.view = book.focus;
@@ -396,6 +504,7 @@ export function setupInk(leaf, book, show) {
           }
         }
         if (data?.batches?.length) {
+          mode(false);
           sample = null;
           visible = true;
           batches.push(...data.batches);
@@ -416,6 +525,7 @@ export function setupInk(leaf, book, show) {
       if (instruction) submit(false);
       return true;
     },
+    get showPoints() { return points; },
     get hasNotes() { return visible && all().some(b => b.marks.some(m => m.note)); },
   };
 }

@@ -57,7 +57,7 @@ export function attachTermPicker(reply, body, open) {
     const term = selection.toString().trim();
     if (!term || [...term].length > 120) return;
     const range = selection.getRangeAt(0);
-    if (range.cloneContents().querySelector('.coach-citation,.katex') || selection.anchorNode.parentElement?.closest('.katex,.coach-citation')) return;
+    if (range.cloneContents().querySelector('.katex') || selection.anchorNode.parentElement?.closest('.katex')) return;
     const bounds = reply.getBoundingClientRect(), rect = range.getBoundingClientRect();
     const ask = button('分支追问', () => { selection.removeAllRanges(); open(term); });
     ask.className = 'coach-term';

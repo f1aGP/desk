@@ -262,6 +262,10 @@ type InkMark struct {
 	Note    string     `json:"note,omitempty"`
 	Rect    [4]float64 `json:"rect"`
 	LineEnd float64    `json:"line_end"`
+	// Reading points use the existing per-page group and undo, not pen strokes.
+	Topic  string       `json:"topic,omitempty"`
+	Detail string       `json:"detail,omitempty"`
+	Rects  [][4]float64 `json:"rects,omitempty"`
 }
 
 // Leave room for other columns when drawing the leader from the margin.
@@ -308,8 +312,13 @@ func (d *Document) SaveInkTx(ctx context.Context, tx *sql.Tx, batches ...*InkBat
 			return err
 		}
 		for _, m := range batch.Marks {
-			refs = append(refs, Reference{Page: batch.Page, Chapter: m.Chapter, Quote: m.Quote, Rect: m.Rect, Note: m.Note, batch: batch.ID})
+			if m.Kind != "point" {
+				refs = append(refs, Reference{Page: batch.Page, Chapter: m.Chapter, Quote: m.Quote, Rect: m.Rect, Note: m.Note, batch: batch.ID})
+			}
 		}
+	}
+	if len(refs) == 0 {
+		return nil // A breakdown must not replace the last set of pen references.
 	}
 	return d.saveReferences(ctx, tx, "annotations", refs)
 }

@@ -86,6 +86,9 @@ func decidePDF(ctx context.Context, run *pdfRun) (*pdfRun, error) {
 			// Planning also covers plain-text replies with inline citations. Do
 			// not mix that format into the structured delivery contract.
 			run.messages[0].Content = answerDeliveryPrompt
+			if run.used["attachments"] {
+				run.messages[0].Content += attachmentPrompt
+			}
 			if run.reply.MemoryRef != nil {
 				run.messages[0].Content += memoryPrompt
 			}

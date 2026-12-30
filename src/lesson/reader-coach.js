@@ -1,6 +1,12 @@
 import { assistantAnswer } from './assistant-answer.js';
 import { attachTermPicker, branchMap, branchRequest, button, nodeAt, trailBar } from './coach-tree.js';
 import './reader-coach.css';
+import { pinPage, paperColour } from './sticky-notes.js';
+import { bindPinDrag } from './pin-drag.js';
+import { setupAttachments } from './coach-attachments.js';
+import { inkColors } from './pen-strokes.js';
+
+const inkNames = { circle: '圈注', wave: '波浪线', underline: '下划线', highlight: '荧光笔' };
 
 export function setupReaderCoach(pane, pdf) {
   const form = pane.querySelector('form');
@@ -10,6 +16,7 @@ export function setupReaderCoach(pane, pdf) {
   const status = pane.querySelector('.coach-status');
   const drafts = new Map();
   let current;
+  const attachments = setupAttachments(pane, pdf, () => current);
   const updateSend = () => { send.disabled = Boolean(current?.draft.pending) || !text.value.trim(); };
 
   // Selection conversations never enter the ordinary book draft or its history.
@@ -28,55 +35,73 @@ export function setupReaderCoach(pane, pdf) {
     if (current) render();
   });
 
-  function sourceLink(source, inline = false) {
-    const link = document.createElement('button');
-    link.type = 'button';
-    const number = `〔${source.index}〕`;
-    const label = `${number}P${source.page}　${source.quote}${source.note ? ` · ${source.note}` : ''}`;
-    link.textContent = inline ? number : label;
-    if (inline) {
-      link.className = 'coach-citation';
-      link.dataset.source = source.index;
-      link.title = label;
-      link.setAttribute('aria-label', label);
-    }
-    link.onclick = () => pdf.focusSource(source);
-    return link;
-  }
+  const shortcuts = form.querySelector('.coach-shortcuts');
+  document.addEventListener('pointerdown', event => {
+    if (shortcuts.open && !shortcuts.contains(event.target)) shortcuts.open = false;
+  });
+  shortcuts.addEventListener('focusout', event => {
+    if (!shortcuts.contains(event.relatedTarget)) shortcuts.open = false;
+  });
+  shortcuts.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !shortcuts.open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    shortcuts.open = false;
+    shortcuts.querySelector('summary').focus();
+  });
 
-  // Follow the answer's citation order, even when it goes back a page.
-  function followSources(body, sources) {
-    const nav = document.createElement('nav');
-    nav.className = 'coach-follow';
-    nav.setAttribute('aria-label', '跟读原文');
-    let index = 0;
-    const previous = button('上一处', () => show(index - 1));
-    const next = button('下一处', () => show(index + 1));
-    const where = button('', () => show(index));
-    const start = button(`跟读原文 · ${sources.length} 处`, () => show(0));
-    const reset = button('×', () => {
-      body.querySelector('[aria-current]')?.removeAttribute('aria-current');
-      nav.replaceChildren(start);
-    });
-    reset.setAttribute('aria-label', '结束跟读');
-    function show(i) {
-      index = i;
-      const source = sources[i];
-      previous.disabled = i === 0;
-      next.disabled = i === sources.length - 1;
-      where.textContent = `${i + 1}/${sources.length} · P${source.page}`;
-      where.title = source.quote;
-      nav.replaceChildren(previous, where, next, reset);
-      body.querySelector('[aria-current]')?.removeAttribute('aria-current');
-      const link = body.querySelector(`[data-source="${source.index}"]`);
-      if (link) {
-        link.setAttribute('aria-current', 'step');
-        reply.scrollTop += link.getBoundingClientRect().top - reply.getBoundingClientRect().top - reply.clientHeight * .45;
-      }
-      pdf.focusSource(source);
+  function answerDetails(container, bar, turn, draft) {
+    const { sources = [], batches = [], steps = [], preview } = turn;
+    const panel = document.createElement('div');
+    panel.className = 'coach-ink-links';
+    const heading = label => panel.append(Object.assign(document.createElement('strong'), { textContent: label }));
+    if (sources.length) heading(preview ? `旁批预览 · ${sources.length} 处` : '参考出处');
+    for (const source of sources) {
+      const label = `〔${source.index}〕P${source.page}`;
+      const link = button(label, () => pdf.focusSource(source));
+      if (preview) {
+        link.className = 'coach-candidate';
+        link.style.setProperty('--pen', inkColors[source.color] ?? '#53675f');
+        link.append('　' + (inkNames[source.kind] ?? '查看原文'));
+        link.append(Object.assign(document.createElement('span'), { textContent: source.quote }));
+        if (source.note) link.append(Object.assign(document.createElement('em'), { textContent: source.note }));
+      } else link.append(`　${source.quote}${source.note ? ` · ${source.note}` : ''}`);
+      panel.append(link);
     }
-    nav.append(start);
-    return nav;
+    if (batches.length) heading('本轮旁批');
+    for (const batch of batches) {
+      for (const mark of batch.marks) {
+        const label = `${mark.chapter ? `第${mark.chapter}章 · ` : ''}P${batch.page}　${mark.quote}`;
+        panel.append(button(label, () => pdf.focusInk(batch, mark)));
+      }
+    }
+    if (preview && turn === draft.turns.at(-1)) {
+      const confirm = button('确认写入旁批', () => submitPDF(draft, turn.question, turn));
+      confirm.className = 'coach-confirm';
+      confirm.disabled = Boolean(draft.pending);
+      panel.append(confirm);
+    }
+    if (steps.length > 1 && !preview) {
+      heading('查阅过程');
+      for (const step of steps) panel.append(Object.assign(document.createElement('div'), { textContent: step }));
+    }
+    if (!panel.childElementCount) return;
+    // A pending annotation needs an explicit choice, so keep its evidence visible.
+    if (!preview) {
+      panel.hidden = true;
+      const more = button('•••', () => {
+        panel.hidden = !panel.hidden;
+        more.setAttribute('aria-expanded', String(!panel.hidden));
+        if (!panel.hidden) reply.scrollTop += Math.max(0, Math.min(panel.offsetHeight, reply.clientHeight / 2)
+          + panel.getBoundingClientRect().top - reply.getBoundingClientRect().bottom);
+      });
+      more.className = 'coach-more';
+      more.title = '回答详情';
+      more.setAttribute('aria-label', more.title);
+      more.setAttribute('aria-expanded', 'false');
+      bar.append(more);
+    }
+    container.append(panel);
   }
 
   function visit(root, index = 0, focus = '') {
@@ -95,8 +120,8 @@ export function setupReaderCoach(pane, pdf) {
   function updatePins() {
     for (const el of reply.querySelectorAll('[data-pin]')) {
       const saved = pdf.pinned(Number(el.dataset.pin));
-      el.textContent = saved ? `已留在 P${saved.page}` : '留在书上';
-      el.title = saved ? '定位到页边便签' : '在第一处原文旁留下整条回答和追问树';
+      el.textContent = saved ? `已留在 P${pinPage(saved)}` : '留在书上';
+      el.title = saved ? '点击定位便签，拖到书页可移动' : '拖到书页任意位置，或点击留在第一处原文旁';
     }
   }
   pane.addEventListener('desk:pins', updatePins);
@@ -104,20 +129,35 @@ export function setupReaderCoach(pane, pdf) {
     if (!event.target.closest('.coach-term')) reply.querySelector('.coach-term')?.remove();
   });
 
-  function turnActions(container, draft, root, body) {
+  function turnActions(container, bar, draft, root, body) {
     if (root.preview || !(root.message_id || root.turn_id)) return;
     const { index = 0 } = draft.trail ?? {};
-    const bar = document.createElement('div');
-    bar.className = 'coach-tools';
-    if (draft === current.bookDraft && root.sources?.length && !index) {
-      const pin = button('留在书上', async () => {
-        if (draft.pending) return;
+    if (draft === current.bookDraft && root.message_id && root.sources?.length && !index) {
+      const pin = button('留在书上');
+      pin.dataset.pin = root.message_id;
+      pin.disabled = !!draft.pending;
+      const save = async placement => {
+        if (draft.pending || pin.disabled || current.draft !== draft || !pin.isConnected) return;
         pin.disabled = true;
-        try { await pdf.pin(root.message_id); }
+        status.textContent = '';
+        try { await pdf.pin(root.message_id, placement); }
         catch (error) { if (current.draft === draft) status.textContent = requestError(error); }
         finally { pin.disabled = false; }
-      });
-      pin.dataset.pin = root.message_id;
+      };
+      bindPinDrag(pin, container, root, body, save);
+      if (!draft.pending && container.matches('.coach-current')) {
+        const grip = button('');
+        grip.className = 'pin-grip';
+        grip.title = '拖到书页，贴上这轮问答';
+        grip.setAttribute('aria-label', grip.title);
+        grip.style.setProperty('--sticky-paper', paperColour(root.message_id));
+        const prompt = container.firstElementChild;
+        prompt.prepend(grip);
+        const question = prompt.querySelector('p');
+        question.title = grip.title;
+        bindPinDrag(question, container, root, body, save);
+        bindPinDrag(grip, container, root, body, save);
+      }
       bar.append(pin);
     }
     if (!draft.pending) attachTermPicker(reply, body, term => visit(root, index, term));
@@ -127,22 +167,23 @@ export function setupReaderCoach(pane, pdf) {
       bar.append(start);
     }
     if (root.branches?.length) bar.append(branchMap(root, visit, index));
-    if (bar.children.length) container.append(bar);
   }
 
   function render() {
+    shortcuts.open = false;
     const { draft } = current;
     const { trail } = draft;
     pane.classList.toggle('in-branch', !!trail);
     pane.querySelector('.coach-trail')?.remove();
-    if (trail) pane.querySelector('.coach-heading').append(trailBar(trail, draft.pinned, visit));
-    text.placeholder = trail ? '沿这条分支继续问…' : draft !== current.bookDraft ? (draft.turns.length ? '继续追问这段原文…' : '围绕这段原文问伴学…') : current.course.material ? '问这本书，或接着上次聊…' : '问问这章…';
+    if (trail && (!draft.pinned || trail.index || trail.focus)) pane.querySelector('.coach-heading').append(trailBar(trail, draft.pinned, visit));
+    text.placeholder = trail ? '沿这条分支继续问…' : draft !== current.bookDraft ? (draft.turns.length ? '继续追问这段原文…' : '围绕这段原文问伴学…') : current.course.material ? '问问这本书…' : '问问这章…';
+    attachments.render();
     text.readOnly = Boolean(draft.pending);
     updateSend();
     reply.replaceChildren();
     const visible = trail ? [nodeAt(trail.root, trail.index)] : draft.turns;
     for (const turn of visible) {
-      const { question, answer, batches, sources, preview } = turn;
+      const { question, answer, sources, preview } = turn;
       const folded = draft === current.bookDraft && turn !== visible.at(-1);
       const container = document.createElement(folded ? 'details' : 'section');
       container.className = folded ? 'coach-past' : 'coach-current';
@@ -161,58 +202,15 @@ export function setupReaderCoach(pane, pdf) {
         container.append(link);
       }
       const entry = document.createElement('article');
-      const answerBody = assistantAnswer(answer, preview ? [] : sources, ref => sourceLink(ref, true));
-      if (!preview && sources?.length > 1) container.append(followSources(answerBody, sources));
+      const answerBody = assistantAnswer(answer, preview ? [] : sources);
       entry.append(answerBody);
-      if (turn.steps?.length > 1) {
-        const report = document.createElement('details');
-        report.className = 'coach-steps';
-        const summary = document.createElement('summary');
-        summary.textContent = `${turn.steps[0]} · ${turn.steps.length} 步`;
-        report.append(summary);
-        for (const step of turn.steps.slice(1)) report.append(Object.assign(document.createElement('div'), { textContent: step }));
-        entry.append(report);
-      }
       container.append(entry);
-      if (sources?.length || batches?.length) {
-        const links = document.createElement('div');
-        links.className = 'coach-ink-links';
-        if (sources?.length && !preview) {
-          const details = document.createElement('details');
-          const summary = document.createElement('summary');
-          summary.textContent = `查看出处 · ${sources.length} 处`;
-          details.append(summary, ...sources.map(source => sourceLink(source)));
-          links.append(details);
-        } else if (preview) {
-          for (const source of sources ?? []) links.append(sourceLink(source));
-        }
-        let inkLinks = links;
-        const markCount = batches?.reduce((sum, batch) => sum + batch.marks.length, 0);
-        if (markCount > 2) {
-          inkLinks = document.createElement('details');
-          inkLinks.append(Object.assign(document.createElement('summary'), { textContent: `查看旁批 · ${markCount} 处` }));
-          links.append(inkLinks);
-        }
-        for (const batch of batches ?? []) {
-          for (const mark of batch.marks) {
-            const link = document.createElement('button');
-            link.type = 'button';
-            link.textContent = `${mark.chapter ? `第${mark.chapter}章 · ` : ''}P${batch.page}　${mark.quote}`;
-            link.onclick = () => pdf.focusInk(batch, mark);
-            inkLinks.append(link);
-          }
-        }
-        if (preview && turn === draft.turns.at(-1)) {
-          const confirm = document.createElement('button');
-          confirm.type = 'button';
-          confirm.textContent = '确认写入旁批';
-          confirm.disabled = Boolean(draft.pending);
-          confirm.onclick = () => submitPDF(draft, turn.question, turn);
-          links.append(confirm);
-        }
-        container.append(links);
-      }
-      turnActions(container, draft, trail?.root ?? turn, answerBody);
+      const bar = document.createElement('div');
+      bar.className = 'coach-tools';
+      turnActions(container, bar, draft, trail?.root ?? turn, answerBody);
+      container.append(bar);
+      answerDetails(container, bar, turn, draft);
+      if (!bar.childElementCount) bar.remove();
     }
     updatePins();
     if (!draft.turns.length) {
@@ -221,7 +219,7 @@ export function setupReaderCoach(pane, pdf) {
       else {
         const guide = document.createElement('section');
         guide.className = 'coach-welcome';
-        guide.innerHTML = '<strong>从这里开始读</strong><p>先看导读，带着问题回到原文。</p><p>读到不懂的句子，划选它问伴学。回答里的术语也能划选，单独追问。</p>';
+        guide.innerHTML = '<strong>读到哪里有疑问？</strong><p>把选中的段落或书上的便签拖到这里一起问。也可以点「＋」从导读开始。</p>';
         reply.append(guide);
       }
     }
@@ -232,13 +230,14 @@ export function setupReaderCoach(pane, pdf) {
 
   async function submitPDF(draft, question, pendingTurn) {
     if (draft.pending) return;
+    const refs = !pendingTurn && !draft.trail ? draft.attachments?.map(item => item.ref) : null;
     draft.pending = true;
     draft.error = '';
     render();
     try {
       const data = await pdf.coach(question, pendingTurn?.preview, step => {
         if (current?.draft === draft && draft.pending) status.textContent = `${step}…`;
-      }, branchRequest(draft.trail));
+      }, branchRequest(draft.trail), refs);
       if (!data?.answer) throw new Error('没有收到有效回答，请重试。');
       if (draft.trail) {
         if (!data.branches?.length) throw new Error('未能保存分支，请重新打开回答。');
@@ -251,6 +250,7 @@ export function setupReaderCoach(pane, pdf) {
         draft.text = '';
         return;
       }
+      if (refs?.length) draft.attachments = [];
       const turn = { question, memory_ref: data.memory_ref, message_id: data.message_id, turn_id: data.turn_id, answer: data.answer, batches: data.batches, sources: data.sources, preview: data.preview, steps: data.steps };
       if (data.replay) { draft.turns = data.replay; draft.text = ''; }
       else if (pendingTurn) Object.assign(pendingTurn, turn);
@@ -288,6 +288,10 @@ export function setupReaderCoach(pane, pdf) {
     const question = text.value.trim();
     if (!question) { status.textContent = '请先输入问题。'; text.focus(); return; }
     if (draft.trail && question.startsWith('/旁批')) { status.textContent = '分支只用于解释，请返回主线后再圈画。'; return; }
+    if (draft.attachments?.length && question.startsWith('/旁批')) {
+      status.textContent = '组合引用只用于讲解，请先移除引用再写旁批。';
+      return;
+    }
     if (course.material && question === '/旁批') {
       if (!pdf.writeInk('')) { status.textContent = '请等页面或上一组旁批加载完成。'; return; }
       draft.text = text.value = '';

@@ -22,7 +22,7 @@ func (d *Document) Outline(ctx context.Context) ([]Heading, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if headings, ok := d.cachedOutline(); ok {
+	if headings, pages := d.cachedOutline(); pages > 0 {
 		return headings, nil
 	}
 	var headings []Heading

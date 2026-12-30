@@ -61,6 +61,7 @@ case "$4:$5:$6:$7:$8" in
   2:1:3::|2:1:5::) echo '[{"id":1,"page":7,"chapter":1,"text":"甲","boxes":[[0,0,0.1,0.1]]},{"id":2,"page":9,"chapter":2,"text":"乙","boxes":[[0,0,0.1,0.1]]},{"id":3,"page":11,"chapter":3,"text":"丙","boxes":[[0,0,0.1,0.1]]}'$(if [ "$6" = 5 ]; then echo ',{"id":4,"page":13,"chapter":4,"text":"丁","boxes":[[0,0,0.1,0.1]]},{"id":5,"page":16,"chapter":5,"text":"戊","boxes":[[0,0,0.1,0.1]]}'; fi)']';;
   7::::) echo '[{"id":1,"text":"甲","boxes":[[0,0,0.1,0.1]]}]';;
   9::::) echo '[{"id":1,"text":"乙","boxes":[[0,0,0.1,0.1]]},{"id":2,"text":"原文邻句","boxes":[]}]';;
+  1:page_count:::) echo 90;;
   1:index:::) echo '[{"page":2,"top":0.4,"chapter":3,"section":2,"text":"3.2 小节"}]';;
   2:book:细胞::) echo '[{"id":1,"page":89,"chapter":7,"text":"细胞","boxes":[[0,0,0.1,0.1],[0.1,0,0.2,0.1]]}]';;
   2:5:5::) echo '[{"id":1,"page":60,"chapter":5,"text":"戊","boxes":[[0,0,0.1,0.1]]},{"id":2,"page":61,"chapter":5,"text":"己","boxes":[[0,0,0.1,0.1]]}]';;
@@ -254,9 +255,12 @@ esac
 		t.Fatal(err)
 	}
 	ask("刚才第二个讲什么？", 422, annotation)
-	proposal := ask("把这个留在页边", 200, forInk("p", "get_current_page"), draw("a", `[{"line_id":1,"quote":"细胞"}]`))
+	proposal := ask("把这个留在页边", 200, forInk("p", "get_current_page"), draw("a", `[{"line_id":1,"quote":"细胞","kind":"wave","color":"blue"}]`))
 	if len(proposal.Batches) != 0 || len(proposal.Sources) != 1 || proposal.Confirm == "" {
 		t.Fatal("ambiguous action needs a preview")
+	}
+	if src := proposal.Sources[0]; src.Kind != "wave" || src.Color != "blue" {
+		t.Fatal("preview lost the verified pen style", src)
 	}
 	confirm := func(token string, want int) {
 		t.Helper()
@@ -531,10 +535,12 @@ esac
 		}
 	})
 	t.Run("book pins and branch paths keep the original evidence and isolate siblings", func(t *testing.T) {
-		pin := func(id int64, method string, status int) string {
+		pin := func(id int64, method string, status int, body ...string) string {
 			t.Helper()
 			rr := httptest.NewRecorder()
-			router.ServeHTTP(rr, httptest.NewRequest(method, fmt.Sprintf("%s/pins/%d", base, id), nil))
+			req := httptest.NewRequest(method, fmt.Sprintf("%s/pins/%d", base, id), strings.NewReader(strings.Join(body, "")))
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(rr, req)
 			if rr.Code != status || len(requests) != 0 {
 				t.Fatalf("pin: %d %s", rr.Code, rr.Body.String())
 			}
@@ -547,9 +553,41 @@ esac
 				t.Fatal(body)
 			}
 		}
-		if strings.Count(get("/threads"), `"message_id"`) != 1 {
+		const drop = `{"page":3,"x":0.7,"y":0.4}`
+		pin(first.MessageID, "PUT", 200, drop)
+		pin(first.MessageID, "PUT", 422, `{"page":91,"x":0.7,"y":0.4}`)
+		pin(first.MessageID, "PUT", 422, `{"page":3,"x":-1,"y":0.4}`)
+		pin(first.MessageID, "PUT", 400, `{"page":3,"x":0.7,"y":0.4,"selection":"伪造"}`)
+		threads := get("/threads")
+		if !strings.Contains(threads, `"placement":`+drop) || !strings.Contains(threads, `"page":7,"selection":"甲"`) {
+			t.Fatal(threads)
+		}
+		if strings.Count(threads, `"message_id"`) != 1 {
 			t.Fatal("duplicate pin")
 		}
+		t.Run("combine only verified excerpts and attached notes", func(t *testing.T) {
+			excerpt := agent.PDFAttachment{Page: 2, Selection: "胞"}
+			bookmark := agent.PDFAttachment{MessageID: first.MessageID}
+			note := agent.PDFAttachment{ThreadID: one.Thread.ID}
+			q := agent.PDFQuestion{Text: "比较这几处", Attachments: []agent.PDFAttachment{excerpt, bookmark, note}}
+			reply := postQuestion("network", q, 200, say("第一处[[1]]，书上问答[[2]]和选段[[4]]"))
+			if reply.MessageID == 0 || reply.Thread != nil || len(reply.Sources) != 3 || reply.Sources[0].Quote != "胞" ||
+				reply.Sources[1].Page != 7 || reply.Sources[2].Quote != "细" || len(sent[0].Messages) != 2 || len(sent[0].Tools) != 0 ||
+				!strings.Contains(last(0), "先看甲") || !strings.Contains(last(0), one.Answer) ||
+				strings.Contains(last(0), "细胞") || strings.Contains(last(0), "选段释义") || strings.Contains(last(0), "生物学.pdf") {
+				t.Fatalf("wrong evidence or leaked history: %v %s", reply, last(0))
+			}
+			postQuestion("network", q, 502, readPage)
+			q.Book = true
+			postQuestion("network", q, 422)
+			q.Book = false
+			for _, invalid := range []agent.PDFAttachment{
+				excerpt, {Page: 7, Selection: "不存在"}, {MessageID: 2}, {ThreadID: 9999}, {MessageID: first.MessageID, Page: 2},
+			} {
+				q.Attachments = []agent.PDFAttachment{excerpt, invalid}
+				postQuestion("network", q, 422)
+			}
+		})
 		branch := &agent.BranchQuestion{MessageID: first.MessageID, Focus: "伪造"}
 		q := agent.PDFQuestion{Branch: branch, Text: "更具体呢？"}
 		postQuestion("network", q, 422)
@@ -574,6 +612,7 @@ esac
 		branch.Parent = 4
 		postQuestion("network", q, 422)
 		pin(first.MessageID, "DELETE", 204)
+		postQuestion("network", agent.PDFQuestion{Text: "问旧便签", Attachments: []agent.PDFAttachment{{MessageID: first.MessageID}}}, 422)
 		if strings.Contains(get("/threads"), `"message_id"`) || !strings.Contains(pin(first.MessageID, "GET", 200), "另一条路径") {
 			t.Fatal("unpin deleted chat or kept pin")
 		}

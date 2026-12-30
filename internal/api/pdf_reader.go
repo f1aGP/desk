@@ -79,7 +79,14 @@ func registerPDFReader(subjects *gin.RouterGroup, books *reading.Service, catalo
 			c.JSON(http.StatusOK, gin.H{"turns": []agent.PDFTurn{turn}})
 			return
 		}
-		pin, err := doc.Pin(ctx, id, turn.Question, turn.Sources)
+		var placement *reading.PinPlacement
+		if c.Request.ContentLength != 0 {
+			placement = new(reading.PinPlacement)
+			if !readLearningJSON(c, placement) {
+				return
+			}
+		}
+		pin, err := doc.Pin(ctx, id, turn.Question, turn.Sources, placement)
 		if err != nil {
 			pdfCoachError(c, err)
 			return

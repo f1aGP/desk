@@ -13,13 +13,14 @@ import (
 // The page index includes selection conversations (ID) and bookmarks into
 // ordinary chat (MessageID). Both bind to glyphs checked by the server.
 type SelectionThread struct {
-	ID        int64        `json:"id,omitempty"`
-	MessageID int64        `json:"message_id,omitempty"`
-	Page      int          `json:"page"`
-	Selection string       `json:"selection"`
-	Title     string       `json:"title"`
-	Rects     [][4]float64 `json:"rects"`
-	Count     int          `json:"count"`
+	ID        int64         `json:"id,omitempty"`
+	MessageID int64         `json:"message_id,omitempty"`
+	Placement *PinPlacement `json:"placement,omitempty"`
+	Page      int           `json:"page"`
+	Selection string        `json:"selection"`
+	Title     string        `json:"title"`
+	Rects     [][4]float64  `json:"rects"`
+	Count     int           `json:"count"`
 	version   string
 }
 

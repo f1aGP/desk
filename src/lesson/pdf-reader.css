@@ -6,7 +6,8 @@
 .pdf-stage { grid-area: 2 / 2; position: relative; contain: paint; isolation: isolate; min-width: 0; min-height: 0; background: #e9e8e5; }
 .pdf-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-width: thin; scrollbar-color: #bdbbb8 transparent; outline: 0; }
 .pdf-loading { position: absolute; inset: 32% 0 auto; text-align: center; color: #545454; pointer-events: none; }
-.is-pdf .reader-header { border-bottom: 1px solid var(--reader-border); }
+/* Keep the toolbar above the PDF text layer when resuming partway down a page. */
+.is-pdf .reader-header { z-index: 6; border-bottom: 1px solid var(--reader-border); }
 .is-pdf .reader-footer { z-index: 1; padding: 0 14px; border-top: 1px solid var(--reader-border); gap: 4px; }
 .is-pdf .reader-footer-label { min-width: 6em; }
 .is-pdf .reader-pagination, .pdf-zoom, .pdf-find { display: flex; align-items: center; gap: 3px; }

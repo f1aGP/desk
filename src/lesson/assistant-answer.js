@@ -22,7 +22,7 @@ const markdown = new Marked({
   }],
 });
 
-export function assistantAnswer(text, sources = [], citation) {
+export function assistantAnswer(text, sources = []) {
   const body = document.createElement('div');
   body.className = 'assistant-answer';
   try {
@@ -37,15 +37,14 @@ export function assistantAnswer(text, sources = [], citation) {
   } catch {
     body.textContent = text;
   }
-  if (citation && sources.length) {
-    const refs = new Map(sources.map(s => [`〔${s.index}〕`, s]));
+  if (sources.length) {
+    const refs = new Set(sources.map(s => `〔${s.index}〕`));
     const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-    const nodes = [];
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (node.data.includes('〔') && !node.parentElement.closest('code,pre,[data-formula]')) nodes.push(node);
+      if (!node.data.includes('〔') || node.parentElement.closest('code,pre,[data-formula]')) continue;
+      node.data = node.data.replace(/〔[0-9]+〕/g, tag => refs.has(tag) ? '' : tag);
     }
-    for (const node of nodes) node.replaceWith(...node.data.split(/(〔\d+〕)/).map(s => refs.has(s) ? citation(refs.get(s)) : s));
   }
   const formulas = body.querySelectorAll('[data-formula]');
   if (formulas.length) import('./answer-math.js').then(({ typeset }) => typeset(formulas)).catch(() => {}); // Keep TeX when offline.

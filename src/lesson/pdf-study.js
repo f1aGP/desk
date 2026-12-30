@@ -1,7 +1,7 @@
 import './pdf-study.css';
 import { assistantAnswer } from './assistant-answer.js';
+import { setupQuiz, quizPrompt, quizLabel } from './pdf-quiz.js';
 
-const quizPrompt = '换个场景，我还能用对这段知识吗？';
 const results = { match: '这次答对了', retry: '还有一个条件要辨清', unsure: '不确定 · 不算错', disputed: '有争议 · 不计对错' };
 const node = (tag, text = '', style = '') => {
   const el = document.createElement(tag);
@@ -27,10 +27,12 @@ export function setupStudy(leaf, book, request, show) {
   const post = (path, body) => request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const top = () => { sidebar.scrollTop += root.getBoundingClientRect().top - sidebar.getBoundingClientRect().top - 10; };
 
+  const note = setupQuiz(leaf, book, { act, node, button });
   function paint(page) {
+    note.paint(page, cards);
     page.querySelectorAll('.study-underline').forEach(el => el.remove());
     for (const card of cards) {
-      if (card.resolved || card.stale || card.page !== Number(page.dataset.pageNumber)) continue;
+      if (card.resolved || card.stale || card.question === quizPrompt || card.page !== Number(page.dataset.pageNumber)) continue;
       for (const [x, , right, bottom] of card.rects ?? [card.rect]) {
         const line = node('span', '', 'study-underline');
         Object.assign(line.style, { left: `${100*x}%`, width: `${100*(right-x)}%`, top: `${100*bottom}%` });
@@ -48,11 +50,13 @@ export function setupStudy(leaf, book, request, show) {
     render();
     for (const page of leaf.querySelectorAll('.pdfViewer .page:has(canvas)')) paint(page);
   }
-  async function run(label, work) {
+  async function run(label, work, card, action) {
     if (pending || signal.aborted) return;
     pending = true;
     root.setAttribute('aria-busy', 'true');
     status.textContent = label;
+    status.classList.toggle('quiz-progress', ['quiz', 'answer', 'dispute'].includes(action) || card?.id === 0);
+    if (card) note.update(card, action, true, label);
     try {
       await work();
       status.textContent = '';
@@ -60,7 +64,10 @@ export function setupStudy(leaf, book, request, show) {
       if (!signal.aborted) status.textContent = err.name === 'TimeoutError' ? '等待超时，请重开教材核对记录。' : err.message;
     } finally {
       pending = false;
-      if (!signal.aborted) root.removeAttribute('aria-busy');
+      if (!signal.aborted) {
+        root.removeAttribute('aria-busy');
+        if (card) note.update(cards.find(c => c.id === card.id) ?? card, action, false, status.textContent);
+      }
     }
   }
   const load = () => run('正在找回本书的疑问…', async () => {
@@ -70,52 +77,57 @@ export function setupStudy(leaf, book, request, show) {
     refresh();
   });
   function act(card, action, extra = {}) {
+    if (action === 'quiz') extra.count = 3;
     const model = ['quiz', 'explain', 'teach_back'].includes(action);
-    const label = action === 'quiz' ? '查本章、出题并复核答案 · 最多请求模型 3 次…' : '从这段原文出发，查找本章依据…';
-    return run(model ? label : '正在核对记录…', async () => {
+    const label = action === 'quiz' ? '正在围绕这个知识点设计新情境、复核答案…' : '从这段原文出发，查找本章依据…';
+    return run(model ? label : '正在保存…', async () => {
       const next = await post(`study/${card.id}`, { action, revision: card.revision, ...extra });
       signal.throwIfAborted();
       if (action === 'focus') { book.ink.focusSource(next); return; }
       cards = cards.filter(item => item.id !== card.id);
       if (next) cards.unshift(next);
-      active = next?.resolved && action === 'resolve' ? null : next?.id;
+      if (!['quiz', 'answer', 'dispute'].includes(action)) active = next?.resolved && action === 'resolve' ? null : next?.id;
       if (action === 'forget' || action === 'delete') library = false;
       refresh();
       top();
-    });
+    }, card, action);
   }
   async function save(quiz) {
     let saved;
+    const preview = quiz ? { ...draft, id: 0 } : null;
+    if (quiz) note.open(preview);
     await run('正在核对选段…', async () => {
       saved = await post('study', draft);
       signal.throwIfAborted();
       cards.unshift(saved);
-      active = saved.id;
+      active = quiz ? null : saved.id;
       draft = null;
       refresh();
       top();
-    });
+      if (quiz) note.saved(saved);
+    }, preview, 'save');
     if (saved && quiz && !signal.aborted) await act(saved, 'quiz');
+    else if (quiz && !signal.aborted) { draft = null; render(); }
   }
   function start(page, selection, mode) {
-    show();
-    top();
-    if (pending) { status.textContent = '正在处理上一项任务，稍后请重新划选。'; return; }
-    if ([...selection].length > 600) { status.textContent = '选段超过 600 字，请缩短后重新划选。'; return; }
     const quiz = mode === 'quiz';
-    const existing = cards.find(c => !c.resolved && c.page === page && c.selection.replace(/\s/g, '') === selection.replace(/\s/g, ''));
+    const tooLong = [...selection].length > 600;
+    if (!quiz || pending || tooLong) { show(); top(); }
+    if (pending) { status.textContent = '正在处理上一项任务，稍后请重新划选。'; return; }
+    if (tooLong) { status.textContent = '选段超过 600 字，请缩短后重新划选。'; return; }
+    const existing = cards.find(c => !c.stale && !c.resolved && c.page === page && c.selection.replace(/\s/g, '') === selection.replace(/\s/g, ''));
     if (quiz && existing) {
-      active = existing.id;
+      active = null;
       draft = null;
       render();
-      if (!existing.quiz) void act(existing, 'quiz');
+      note.open(existing);
+      if (!existing.quiz && !existing.attempts?.length) void act(existing, 'quiz');
       return;
     }
     draft = { page, selection, question: quiz ? quizPrompt : '' };
     status.textContent = '';
-    render();
     if (quiz) void save(true);
-    else root.querySelector('textarea').focus();
+    else { render(); root.querySelector('textarea').focus(); }
   }
   function composer() {
     const box = node('div', '', 'study-paper');
@@ -152,6 +164,10 @@ export function setupStudy(leaf, book, request, show) {
   }
   function practice(c) {
     const box = node('div', '', 'study-practice');
+    if (c.quiz.round) {
+      box.append(button(`打开便签 · ${quizLabel(c)}`, () => note.open(c), 'quiz-link'));
+      return box;
+    }
     const q = c.quiz;
     box.append(node('small', `第 ${(c.attempts?.length ?? 0)+1} 次 · 选出最合适的一项`), node('p', q.question));
     q.choices.forEach((v, i) => box.append(button(`${'ABC'[i]}　${v}`, () => act(c, 'answer', { choice: i+1 }), 'study-option')));
@@ -198,9 +214,10 @@ export function setupStudy(leaf, book, request, show) {
     return box;
   }
   function detail(c) {
-    const box = node('div', '', 'study-paper');
+    const box = node('div', '', c.question === quizPrompt ? 'study-paper quiz-paper' : 'study-paper');
     const attempts = c.attempts ?? [], last = attempts.at(-1);
-    box.append(button(`P${c.page} · 回到原文`, () => act(c, 'focus'), 'study-jump'), node('strong', c.question));
+    box.append(button(`P${c.page} · 回到原文`, () => act(c, 'focus'), 'study-jump'), node('strong', c.question === quizPrompt ? '考考我' : c.question));
+    if (!c.stale && !c.resolved && !c.quiz && last) box.append(button(`回看便签 · ${quizLabel(c)}`, () => note.open(c), 'quiz-link'));
     if (c.memory || (!c.stale && !c.quiz)) box.append(memoryEditor(c));
     if (c.stale) {
       box.querySelector('.study-jump').disabled = true;
@@ -213,7 +230,7 @@ export function setupStudy(leaf, book, request, show) {
         const history = node('details');
         history.append(node('summary', `已练 ${attempts.length} 次 · ${results[last.result]}`));
         for (const a of attempts.toReversed()) history.append(feedback(a));
-        history.open = !c.lesson || c.lesson.after_attempts < attempts.length;
+        history.open = c.question !== quizPrompt && (!c.lesson || c.lesson.after_attempts < attempts.length);
         if (last.result !== 'disputed') history.append(button('判定有争议', () => act(c, 'dispute')));
         box.append(history);
       }
@@ -227,14 +244,14 @@ export function setupStudy(leaf, book, request, show) {
         teach.append(node('summary', '我来讲，伴学追问'), answer, button('请追问我', () => {
           if (answer.value.trim()) void act(c, 'teach_back', { restatement: answer.value.trim() });
         }));
-        if (last) {
+        if (last && c.question !== quizPrompt) {
           const hint = { retry: `上次选了 ${'ABC'[last.choice-1]}，下一题会换个情境辨析这个选项。`,
             match: '上次选对了。下一题试着把同一个条件用在新情境里。',
             unsure: '上次不确定。先让伴学举例，再试一次。', disputed: '上次判定有争议，不作为对错依据。' };
           box.append(node('small', hint[last.result]));
         }
         box.append(button(last?.result === 'retry' ? '讲讲我错在哪' : '继续讲解', () => act(c, 'explain'), 'primary'),
-          button(last ? '换个场景再练' : '考考我', () => act(c, 'quiz')), teach,
+          button(last ? '换个场景再练' : '考考我', () => { note.open(c); void act(c, 'quiz'); }, 'quiz-link'), teach,
           node('small', '提交伴学任务时使用本段、相关章内原文和本题最近作答。'));
       }
     }
@@ -271,9 +288,10 @@ export function setupStudy(leaf, book, request, show) {
     } else if (!open.length) root.append(node('small', '划选教材文字，点「没弄懂」或「考考我」。'));
     for (const c of [...open, ...cards.filter(c => c.resolved)]) {
       const last = c.attempts?.at(-1);
-      const label = c.resolved ? '已解决' : c.quiz ? '接着作答' : last ? results[last.result] : c.lesson ? '回看讲解' : '继续学';
+      const label = c.stale ? '原文已变化' : c.resolved ? '已解决' : c.quiz || last ? quizLabel(c) : c.lesson ? '回看讲解' : '继续学';
       const row = button('', () => { active = c.id; status.textContent = ''; render(); top(); }, 'study-row');
-      row.append(node('small', `P${c.page} · ${label}`), node('strong', c.question));
+      if (c.question === quizPrompt) row.classList.add('quiz-row');
+      row.append(node('small', `P${c.page} · ${label}`), node('strong', c.question === quizPrompt ? c.selection : c.question));
       root.append(row);
     }
   }
@@ -294,5 +312,5 @@ export function setupStudy(leaf, book, request, show) {
   }, { once: true });
   render();
   void load();
-  return { paint, start, openMemory };
+  return { paint, start, openMemory, dismiss: note.close };
 }

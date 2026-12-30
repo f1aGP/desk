@@ -78,6 +78,7 @@ type InkRequest struct {
 	Instruction string  `json:"instruction"`
 	Selection   *string `json:"selection,omitempty"`
 	Preview     bool    `json:"preview"`
+	Breakdown   bool    `json:"breakdown"`
 }
 
 // MarkPage is an isolated skill: no conversation, tools or other books are
@@ -85,7 +86,10 @@ type InkRequest struct {
 func (r *Runtime) MarkPage(ctx context.Context, doc *reading.Document, page int, req InkRequest) (reading.InkBatch, error) {
 	batch := reading.InkBatch{Page: page}
 	instruction := strings.TrimSpace(req.Instruction)
-	if !req.Preview && (instruction == "" || utf8.RuneCountInString(instruction) > 600) {
+	if req.Breakdown && (req.Preview || instruction != "") {
+		return batch, domain.InvalidInput("段落拆解不能同时试笔或提交旁批指令")
+	}
+	if !req.Breakdown && !req.Preview && (instruction == "" || utf8.RuneCountInString(instruction) > 600) {
 		return batch, domain.InvalidInput("请填写 1–600 字旁批指令")
 	}
 	if !req.Preview && r.provider == nil {
@@ -105,17 +109,21 @@ func (r *Runtime) MarkPage(ctx context.Context, doc *reading.Document, page int,
 			return batch, err
 		}
 	}
-	if req.Preview {
+	switch {
+	case req.Breakdown:
+		batch.Marks, err = r.breakdown(ctx, scope)
+	case req.Preview:
 		batch.Marks = previewInk(scope)
-	} else {
+	default:
 		batch.Marks, err = r.planInk(ctx, scope, instruction)
-		if err != nil {
-			return batch, err
-		}
 	}
-	// Use the full line width locally so an arrow never crosses unselected text.
-	for i := range batch.Marks {
-		batch.Marks[i].PlaceLeader(lines)
+	if err != nil {
+		return batch, err
+	}
+	if !req.Breakdown {
+		for i := range batch.Marks {
+			batch.Marks[i].PlaceLeader(lines)
+		}
 	}
 	if !req.Preview && len(batch.Marks) > 0 {
 		err = doc.SaveInk(ctx, &batch)

@@ -122,7 +122,7 @@ sys.stdout.buffer.write(pdf.tobytes())`).Output()
 		t.Fatal("lost saved question")
 	}
 	request(fmt.Sprintf("/api/subjects/os/materials/%d/study/%d", other.ID, c.ID), map[string]any{"action": "focus", "revision": 1}, 404)
-	const exercise = `{"question":"The event arrives. What happens?","choices":["Run immediately","Rejoin the ready queue","Exit"],"correct":2,"explanation":"The event is only one condition.[[1]]"}`
+	const exercise = `{"question":"The event arrives. What happens?","choices":["Run immediately","Rejoin the ready queue","Exit"],"correct":2,"basis":"Waiting for an event.[[1]]","explanation":"The event is only one condition."}`
 	// The normal coach can request expansions, but can't supply its own scope.
 	coach := strings.TrimSuffix(base, "/study") + "/pages/1/coach"
 	// Even the same PDF uploaded twice has separate selection notes. The
@@ -153,6 +153,41 @@ sys.stdout.buffer.write(pdf.tobytes())`).Output()
 	}
 	<-inputs
 	<-inputs
+	// Unresolved conflicts and fabricated citations must not start a review
+	// or change the saved revision. An inference cannot claim a source.
+	for _, tc := range []struct {
+		draft string
+		code  int
+	}{
+		{"CONFLICT", 422},
+		{strings.Replace(exercise, "[[1]]", "[[999]]", 1), 502},
+		{strings.Replace(exercise, "one condition.", "one condition.[[1]]", 1), 502},
+	} {
+		outputs <- `["scheduler"]`
+		outputs <- tc.draft
+		act("quiz", 1, nil, tc.code)
+		<-inputs
+		<-inputs
+	}
+	for _, tc := range []struct{ draft, review, message string }{
+		{"{}", "", "题目格式"},
+		{strings.Replace(exercise, "[[1]]", "[[999]]", 1), "", "考点未能对应"},
+		{exercise, "not a key", "复核结果"},
+	} {
+		outputs <- `["scheduler"]`
+		outputs <- tc.draft
+		if tc.review != "" {
+			outputs <- tc.review
+		}
+		if got := act("quiz", 1, nil, 502); !strings.Contains(got, tc.message) {
+			t.Fatal(got)
+		}
+		<-inputs
+		<-inputs
+		if tc.review != "" {
+			<-inputs
+		}
+	}
 	outputs <- `["scheduler"]`
 	outputs <- exercise
 	outputs <- "0"
@@ -173,12 +208,12 @@ sys.stdout.buffer.write(pdf.tobytes())`).Output()
 	if got := <-inputs; !strings.Contains(got, "scheduler decides") || !strings.Contains(got, "event arrives") {
 		t.Fatal("missing rewritten query evidence", got)
 	}
-	if got := <-inputs; strings.Contains(got, "only one condition") || strings.Contains(got, "correct") || strings.Contains(got, "immediately resume") {
-		t.Fatal("key leaked into independent check", got)
+	if got := <-inputs; got != `{"choices":["Run immediately","Rejoin the ready queue","Exit"],"question":"The event arrives. What happens?"}` {
+		t.Fatal("review should only see the standalone exercise", got)
 	}
 	router = NewRouter(db, provider, dir)
 	result := act("answer", 2, map[string]any{"choice": 1}, 200)
-	if !strings.Contains(result, `"result":"retry"`) || !strings.Contains(result, "only one condition") || !strings.Contains(result, `"related":[`) {
+	if !strings.Contains(result, `"result":"retry"`) || !strings.Contains(result, "only one condition.") || !strings.Contains(result, "教材考点 · Waiting for an event.〔1〕") || !strings.Contains(result, `"related":[`) {
 		t.Fatal(result)
 	}
 	act("answer", 2, map[string]any{"choice": 2}, 422)
@@ -227,7 +262,7 @@ sys.stdout.buffer.write(pdf.tobytes())`).Output()
 		t.Fatal("lost learner evidence", got)
 	}
 	outputs <- `["ready queue"]`
-	outputs <- `{"question":"After a disk read finishes, what is required?","choices":["Dispatch","Stop","Delete"],"correct":1,"explanation":"Waiting ended.[[1]]"}`
+	outputs <- `{"question":"After a disk read finishes, what is required?","choices":["Dispatch","Stop","Delete"],"correct":1,"basis":"Waiting for an event.[[1]]","explanation":"Waiting ended."}`
 	outputs <- "1"
 	act("quiz", 5, nil, 200)
 	<-inputs
@@ -264,6 +299,84 @@ sys.stdout.buffer.write(pdf.tobytes())`).Output()
 		t.Fatal("forgotten memory recalled")
 	}
 	act("remember", 12, cue, 200)
+	t.Run("quiz note", func(t *testing.T) {
+		created := request(base, map[string]any{"page": 1, "selection": "Wait until the event arrives.", "question": "Practice"}, 201)
+		var saved reading.StudyCard
+		if err := json.Unmarshal([]byte(created), &saved); err != nil {
+			t.Fatal(err)
+		}
+		original := path
+		path = fmt.Sprintf("%s/%d", base, saved.ID)
+		defer func() { path = original }()
+		act("quiz", 1, map[string]any{"count": 4}, 422)
+		second := strings.ReplaceAll(strings.ReplaceAll(exercise, "What happens?", "What now?"), "only one condition", "second reason")
+		third := strings.ReplaceAll(strings.ReplaceAll(exercise, "What happens?", "Which state?"), "only one condition", "third reason")
+		outputs <- `["scheduler"]`
+		outputs <- "[" + exercise + "," + second + "," + third + "]"
+		outputs <- "[2,2,2]"
+		generated := act("quiz", 1, map[string]any{"count": 3}, 200)
+		<-inputs
+		<-inputs
+		if blind := <-inputs; strings.Contains(blind, "reason") || strings.Contains(blind, "correct") ||
+			strings.Contains(blind, "anchor") || strings.Contains(blind, "related") || strings.Contains(blind, "Waiting for an event") ||
+			!strings.Contains(blind, "Which state?") {
+			t.Fatal(blind)
+		}
+		for _, raw := range []string{generated, request(base, nil, 200)} {
+			if strings.Contains(raw, "second reason") || strings.Contains(raw, "third reason") || !strings.Contains(raw, `"number":3`) {
+				t.Fatal(raw)
+			}
+		}
+		if json.Unmarshal([]byte(generated), &saved) != nil || len(saved.More) != 2 || strings.Contains(generated, "correct") || strings.Contains(generated, "feedback") {
+			t.Fatal(generated)
+		}
+		act("answer", 2, map[string]any{"number": 4, "choice": 1}, 422)
+		answer := act("answer", 2, map[string]any{"number": 3, "choice": 1}, 200)
+		if !strings.Contains(answer, "third reason") || strings.Contains(answer, "second reason") || !strings.Contains(answer, `"result":"retry"`) {
+			t.Fatal(answer)
+		}
+		router = NewRouter(db, provider, dir)
+		if got := request(base, nil, 200); !strings.Contains(got, "third reason") || strings.Contains(got, "second reason") {
+			t.Fatal(got)
+		}
+		act("answer", 3, map[string]any{"number": 3, "choice": 2}, 422)
+		act("answer", 3, map[string]any{"number": 1, "choice": 2}, 200)
+		act("dispute", 4, map[string]any{"number": 3}, 200)
+		raw := act("answer", 5, map[string]any{"number": 2, "choice": 0}, 200)
+		var done reading.StudyCard
+		if json.Unmarshal([]byte(raw), &done) != nil || done.Quiz != nil || len(done.Attempts) != 3 || done.Attempts[0].Result != "disputed" || done.Attempts[1].Result != "match" || done.Attempts[2].Result != "unsure" || len(done.Attempts[2].Feedback.Sources) != 1 {
+			t.Fatal(raw)
+		}
+		// A new round can use a different setting. A question requiring a
+		// missing diagram receives 0 and must never reach the student.
+		outputs <- `["scheduler"]`
+		missing := strings.Replace(exercise, "The event arrives. What happens?", "Which process runs in the diagram above?", 1)
+		transfer := strings.Replace(exercise, "The event arrives. What happens?", "A printer wakes a waiting process while another process holds the CPU. What can it do?", 1)
+		badKey := strings.Replace(exercise, "The event arrives. What happens?", "Another question?", 1)
+		outputs <- "[" + missing + "," + transfer + "," + badKey + "]"
+		outputs <- "[0,2,1]"
+		retry := act("quiz", 6, map[string]any{"count": 3}, 200)
+		<-inputs
+		<-inputs
+		<-inputs
+		if strings.Contains(retry, "diagram above") || strings.Contains(retry, "Another question?") || !strings.Contains(retry, "A printer wakes") {
+			t.Fatal(retry)
+		}
+		act("answer", 7, map[string]any{"number": 1, "choice": 2}, 200)
+		// One bad citation or invalid field must not discard the good item.
+		good := strings.ReplaceAll(strings.Replace(exercise, "The event arrives. What happens?", "What can a blocked worker do after I/O?", 1), `event.[[1]]"`, `event.","source_ids":[1]`)
+		bad := strings.ReplaceAll(good, `[1]`, `[999]`)
+		outputs <- `["scheduler"]`
+		outputs <- "```JSON\n[" + bad + "," + good + `,{"choices":"wrong type"}]` + "\n```"
+		outputs <- "[2]"
+		got := act("quiz", 8, map[string]any{"count": 3}, 200)
+		<-inputs
+		<-inputs
+		if blind := <-inputs; !strings.Contains(got, "blocked worker") || strings.Count(blind, `"choices"`) != 1 || strings.Contains(blind, "source_ids") {
+			t.Fatal(got, blind)
+		}
+		act("delete", 9, nil, 204)
+	})
 	files, _ := filepath.Glob(filepath.Join(dir, "*.pdf"))
 	later := time.Now().Add(time.Minute)
 	for _, f := range files {

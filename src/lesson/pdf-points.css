@@ -1,0 +1,52 @@
+/* Paragraph outline: numbered précis, topic, then the unmodified PDF. */
+.pdfViewer .page { border-left: var(--point-gutter, 0px) solid white; }
+.ink-tools .points-open { display: flex; align-items: center; gap: 6px; width: auto; padding: 4px 8px; font-size: 13px; color: #433b35; }
+.ink-tools .points-open svg { width: 17px; height: 17px; }
+.ink-selection .points-select { color: #ffe39c; }
+.ink-selection:not([hidden]) { display: flex; flex-wrap: wrap; max-width: calc(100% - 12px); }
+#pdf-ink-panel.is-points .ink-command { padding: 0; background: none; border: 0; }
+#pdf-ink-panel.is-points :is(textarea,.ink-preview) { display: none; }
+#pdf-ink-panel.is-points .ink-send { width: 100%; padding: 10px; font-size: 14px; }
+#pdf-ink-panel.is-points .ink-list { color: #494945; font: 14px/1.7 system-ui, sans-serif; padding: 0 6px; }
+#pdf-ink-panel.is-points .ink-list h3 { color: #262523; margin: 6px 0 12px; font-size: 18px; }
+#pdf-ink-panel.is-points section { margin: 10px 0 14px; padding-top: 8px; border-top: 1px solid #28251819; }
+#pdf-ink-panel.is-points section strong { display: block; margin: 10px 0 3px; color: #222; }
+#pdf-ink-panel.is-points .ink-list section button { background: transparent; margin: 0; padding: 5px 8px 5px 18px; text-indent: -12px; font-size: 13px; }
+#pdf-ink-panel.is-points section button::before { content: '·'; padding-right: 7px; }
+#pdf-ink-panel.is-points .ink-list section button:is(:hover,:focus) { background: #fff5d6; }
+.point-rail, .point-excerpt { position: absolute; z-index: 3; pointer-events: none; user-select: none; white-space: normal; font: 13px/1.55 system-ui,sans-serif; }
+.point-rail { inset: 0 100% 0 auto; width: var(--point-gutter); container-type: inline-size; text-align: right; }
+.point-rail section {
+  position: absolute; inset-inline: 12px 0; display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 30%;
+  padding: 10px 12px 10px 0; gap: 6px; border-right: 1px solid #dadbdc; overflow-wrap: anywhere;
+  background: linear-gradient(90deg, transparent 25%, #dbdcdd) top right / 100% 1px no-repeat,
+              linear-gradient(90deg, transparent 25%, #dbdcdd) bottom right / 100% 1px no-repeat;
+}
+.point-rail strong { grid-column: 2; grid-row: 1; color: #232323; font-size: 14px; line-height: 1.5; text-wrap: balance; pointer-events: auto; }
+.point-rail section > div { grid-column: 1; grid-row: 1; display: grid; gap: 5px; }
+.pdfViewer .point-rail button {
+  display: block; box-sizing: border-box; width: 100%; padding: 4px 6px; pointer-events: auto;
+  background: transparent; border: 0; border-radius: 4px; color: #54565a; text-align: inherit; font: inherit;
+  text-wrap: pretty; overflow-wrap: anywhere; cursor: pointer;
+}
+.point-rail button::before { content: attr(data-number) '. '; font-variant-numeric: tabular-nums; }
+.pdfViewer .point-rail .active { color: #292418; background: #ffefbd; }
+.point-rail.packed, .points-below .point-rail { overflow: auto; scrollbar-width: thin; pointer-events: auto; }
+.point-rail.packed section, .points-below .point-rail section { position: relative; inset: auto !important; margin: 6px 10px; }
+.pdfViewer .page.points-below { border-bottom: 128px solid white; }
+.points-below .point-rail { inset: 100% 0 auto; height: 126px; width: auto; text-align: left; }
+.points-below .point-rail section { display: block; padding: 6px; border-right: 0; }
+@container (max-width: 278px) {
+  .point-rail section { display: block; padding: 8px 10px 8px 0; }
+  .point-rail section strong { display: block; padding: 0 6px 3px; }
+}
+.point-excerpt { inset: 0; overflow: clip; text-align: left; }
+.point-excerpt i { position: absolute; background: #ffd05955; border-radius: 2px; mix-blend-mode: multiply; }
+.point-excerpt div {
+  position: absolute; inset-inline: 10%; padding: 10px 14px; border: 1px solid #e4e0d7; border-radius: 5px;
+  background: #fff; color: #292824; box-shadow: 0 3px 11px #37290017; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .point-excerpt div { animation: point-in .13s ease-out; }
+  @keyframes point-in { from { opacity: 0; transform: translateY(3px); } }
+}

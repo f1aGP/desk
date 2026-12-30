@@ -1,146 +1,147 @@
-// Only local geometry becomes SVG. A stable seed keeps the same handwriting
-// when PDF.js remounts a page after zooming or evicting its canvas.
-export const inkColors = { red: '#af302a', blue: '#264e93', violet: '#8451b4', black: '#302a26', gold: '#e9b838' };
+// Only verified page geometry becomes ink. PDF.js may remount a page at any scale.
+export const inkColors = { red: '#b53430', blue: '#245ba5', violet: '#8051ad', black: '#39312d', gold: '#bd8517' };
 const svg = (tag, attrs) => {
   const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value);
   return el;
 };
-function jitter(seed) {
-  return range => {
-    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
-    return (seed / 2147483648 - 1) * range;
-  };
-}
 function stroke(group, d, color, width, opacity = .94) {
   group.append(svg('path', { d, stroke: color, 'stroke-width': width, opacity, pathLength: 1 }));
 }
 
-function trace(group, mark, width, height, rand) {
+function trace(group, mark, width, height) {
   const [x, y, right, bottom] = mark.rect.map((n, i) => n * (i % 2 ? height : width));
   const w = right - x, h = bottom - y, mid = x + w / 2, cy = y + h / 2;
-  const pen = Math.max(1.15, Math.min(3, width / 470));
+  const pen = Math.max(1.1, Math.min(3, h * .105, width / 470));
   const color = inkColors[mark.color];
-  const base = bottom + pen * .6;
+  const base = bottom + pen * .65;
   if (mark.kind === 'circle') {
-    // Two unequal sweeps with a small overlap at the top, not a perfect ellipse.
-    const rx = w * .505 + pen * 1.8, ry = h * .58 + pen * 1.3;
-    const start = mid + rx * .52;
-    stroke(group, `M${start} ${cy - ry * .85} C${mid - rx * .38} ${cy - ry * 1.33} ${mid - rx} ${cy - ry * .7} ${mid - rx} ${cy}
-      C${mid - rx} ${cy + ry * 1.5} ${mid + rx * .99} ${cy + ry * 1.23} ${mid + rx} ${cy + rand(2)}
-      Q${mid + rx * .98} ${cy - ry * 1.12} ${mid - rx * .12} ${cy - ry * .96}`, color, pen);
-    stroke(group, `M${x} ${cy + h * .34} Q${mid - w * .3} ${cy + ry * 1.34} ${mid + w * .14} ${cy + ry * .99}`, color, pen * .45, .7);
+    // Keep the long edges outside the glyphs, even when circling a whole line.
+    const pad = pen * 1.45, t = y - pad, b = bottom + pad, r = Math.min(h * .28, w / 4);
+    stroke(group, `M${mid+r} ${t} Q${mid} ${t-pen} ${x+r} ${t}
+      C${x-pad*2} ${t} ${x-pad*2} ${b} ${x+r} ${b}
+      Q${mid} ${b+pen} ${right-r} ${b}
+      C${right+pad*2} ${b} ${right+pad*2} ${t-pen} ${right-r} ${t}
+      Q${mid+r} ${t+pen*.4} ${mid-r} ${t-pen*.45}`, color, pen);
   } else if (mark.kind === 'highlight') {
-    stroke(group, `M${x} ${cy + h * .1} Q${mid} ${cy + rand(h * .13)} ${right} ${cy + rand(h * .12)}`,
-      mark.color === 'gold' ? '#ffce29' : color, h * .84, mark.color === 'gold' ? .45 : .22);
+    stroke(group, `M${x-1} ${cy+h*.08} Q${mid} ${cy+h*.13} ${right+1} ${cy+h*.04}`,
+      mark.color === 'gold' ? '#ffd23c' : color, h * .88, mark.color === 'gold' ? .48 : .19);
     group.lastChild.setAttribute('stroke-linecap', 'butt');
   } else if (mark.kind === 'wave') {
-    const n = Math.max(1, Math.round(w / (pen * 5)));
+    const n = Math.max(2, Math.round(w / (pen * 4.6)));
     let d = `M${x} ${base}`;
-    for (let i = 0; i < n; i++) d += ` q${w / n / 2} ${(i % 2 ? 1 : -1) * (pen * 1.7 + rand(.6))} ${w / n} ${rand(.2)}`;
-    stroke(group, d, color, pen * .86);
+    for (let i = 0; i < n; i++) d += ` q${w / n / 2} ${(i % 2 ? 1 : -1) * pen * 1.55} ${w / n} 0`;
+    stroke(group, d, color, pen * .9);
   } else {
-    stroke(group, `M${x - 1} ${base + rand(1)} Q${mid} ${base + rand(3)} ${right + 2} ${base - 1}`, color, pen * 1.16);
-    stroke(group, `M${x + 2} ${base + pen} Q${mid} ${base + rand(2)} ${right - w * .09} ${base + .3}`, color, pen * .55, .64);
+    stroke(group, `M${x} ${base} Q${mid} ${base+pen} ${right} ${base-pen*.3}`, color, pen);
   }
 }
 
-function handText(group, lines, x, y, size, rand) {
-  const text = svg('text', { x, y, fill: '#233850', stroke: '#233850', 'stroke-width': .22,
-    transform: `rotate(${-2 + rand(1.4)} ${x} ${y})` });
-  for (const [i, chars] of lines.entries()) {
-    const row = svg('tspan', { x, y: y + i * size * 1.12 });
-    for (const ch of chars) {
-      const glyph = svg('tspan', { dx: rand(.45), dy: rand(.65), rotate: rand(3), 'font-size': size + rand(.95) });
-      glyph.textContent = ch;
-      row.append(glyph);
-    }
-    text.append(row);
-  }
-  group.append(text);
+// A candidate is a temporary source focus, never part of a saved ink batch.
+export function previewStroke(page, mark) {
+  const w = page.clientWidth, h = page.clientHeight;
+  const layer = svg('svg', { class: 'ink-candidate', viewBox: `0 0 ${w} ${h}`, 'aria-hidden': 'true' });
+  trace(layer, mark, w, h);
+  return layer;
 }
 
-function noteLines(text) {
-  const lines = [];
-  let row = '', units = 0;
-  for (const char of text) {
-    const size = /[\x20-\x7e]/.test(char) ? .62 : 1;
-    if (units + size > 7 && !/[。？！、，：；]/.test(char)) {
-      lines.push(row);
-      row = '';
-      units = 0;
+// Let the browser typeset the comments, independently of PDF zoom. Tight
+// clusters share one collapsible card rather than displacing each other.
+const folded = new WeakSet();
+function writeMargin(page, notes, height) {
+  const margin = document.createElement('div');
+  margin.className = 'ink-margin';
+  const cards = [];
+  for (const note of notes) {
+    let card = cards.at(-1);
+    if (!card || note.y - card.last > 46) {
+      card = { first: note.y, items: [] };
+      cards.push(card);
     }
-    row += char;
-    units += size;
+    card.items.push(note);
+    card.last = note.y;
   }
-  lines.push(row);
-  return lines;
-}
-
-function writeMargin(notes, width, height) {
-  const size = 20, step = size * 1.12;
-  let edge = 12;
-  // Flow down, then back up from the foot, keeping labels off the printed page.
-  for (const note of notes.sort((a, b) => a.y - b.y)) {
-    note.rows = noteLines(note.text);
-    note.height = note.rows.length * step + 20;
-    note.top = Math.max(edge, note.y - note.height / 2);
-    edge = note.top + note.height;
-  }
-  edge = height - 8;
-  for (const note of notes.toReversed()) {
-    note.top = Math.min(note.top, edge - note.height);
-    edge = note.top;
-  }
-  if (edge < 0) return false;
-  for (const { rows, top, y, height: h, rand, group, edgeX } of notes) {
-    const left = width + 10, cy = top + h / 2;
-    const end = Math.min(width - 3, Math.max(width * .56, width * edgeX + 12));
-    const bow = Math.min(18, (width - end) * .09);
-    stroke(group, `M${left} ${cy} C${width - 20} ${cy - bow} ${width - 2} ${y + bow} ${end} ${y} m8 -4 -8 4 7 5`, '#405572', 1.32);
-    let x = left + 9;
-    if (rows.length === 1) {
-      const length = [...rows[0]].reduce((w, c) => w + (/[\x20-\x7e]/.test(c) ? 11 : 20), 0);
-      const rx = Math.min(85, length / 2 + 15), cx = left + rx;
-      const bubble = svg('g', { transform: `translate(${cx} ${cy}) rotate(${-2 + rand(1.5)})` });
-      const shade = group === notes[0].group ? '#bb8350' : '#6083b2';
-      const outline = `M${-rx} 0 C${-rx} -22 ${rx - 6} -26 ${rx} -1 C${rx + 5} 24 ${-rx + 4} 25 ${-rx} ${-1 + rand(2)}`;
-      bubble.append(svg('path', { d: outline, fill: shade, 'fill-opacity': .08, stroke: '#403e3b', 'stroke-width': 1.25, pathLength: 1 }));
-      for (let px = -rx + 4; px < rx; px += 4) {
-        const half = 16 * Math.sqrt(1 - (px / rx) ** 2);
-        stroke(bubble, `M${px - half * .36} ${half}l${half * .72 + rand(1)} ${-half * 2}`, shade, 1, .24);
-      }
-      group.append(bubble);
-      x = cx - length / 2;
+  function layout() {
+    let edge = 8;
+    for (const card of cards) {
+      card.height = card.el.offsetHeight;
+      card.top = Math.max(edge, (card.first + card.last - card.height) / 2);
+      edge = card.top + card.height + 8;
     }
-    handText(group, rows, x, top + size + 8, size, rand);
+    edge = height;
+    for (const card of cards.toReversed()) {
+      edge = Math.min(card.top, edge - 8 - card.height);
+      card.el.style.top = `${edge}px`;
+    }
+    margin.classList.toggle('packed', edge < 8);
   }
-  return true;
+  for (const card of cards) {
+    const many = card.items.length > 1;
+    const el = card.el = document.createElement(many ? 'details' : 'div');
+    if (many) {
+      const key = card.items[0].mark;
+      const header = document.createElement('summary');
+      header.textContent = `${card.items.length} 条旁批`;
+      el.append(header);
+      el.open = !folded.has(key);
+      el.ontoggle = () => {
+        if (!margin.isConnected) return;
+        if (el.open) folded.delete(key); else folded.add(key);
+        layout();
+      };
+    }
+    el.append(...card.items.map(item => item.button));
+    margin.append(el);
+  }
+  page.append(margin);
+  layout();
 }
 
 export function drawInk(page, marks, animate) {
-  page.querySelectorAll('.ink-sheet, .ink-strip').forEach(node => node.remove());
+  page.querySelectorAll('.ink-sheet, .ink-strip, .ink-margin').forEach(node => node.remove());
   page.classList.remove('notes-below');
   if (!marks.length) return;
   const width = page.clientWidth, height = page.clientHeight;
   if (!width || !height) return;
   const gutter = parseFloat(getComputedStyle(page).borderRightWidth);
-  const layer = svg('svg', { class: `ink-sheet${animate ? ' fresh' : ''}`, viewBox: `0 0 ${width + gutter} ${height}`,
+  const layer = svg('svg', { class: `ink-sheet${animate ? ' fresh' : ''}`, viewBox: `0 0 ${width} ${height}`,
     'aria-hidden': 'true', preserveAspectRatio: 'none' });
   const notes = [];
-  marks.forEach((m, i) => {
-    const rand = jitter(Math.floor(m.rect[1] * 1e6) + i);
+  function highlight(target) {
+    layer.querySelector('.ink-target.active')?.classList.remove('active');
+    target?.classList.add('active');
+  }
+  marks.forEach((mark, i) => {
     const group = svg('g', { style: `--delay:${Math.min(i, 5) * 160}ms` });
-    trace(group, m, width, height, rand);
-    if (m.note) notes.push({ text: m.note.replace(/\s+/g, ' '), y: (m.rect[1] + m.rect[3]) * height / 2,
-      edgeX: Math.max(m.rect[2], m.line_end || .95), group, rand });
+    trace(group, mark, width, height);
     layer.append(group);
+    if (!mark.note) return;
+    const [x, y, right, bottom] = mark.rect;
+    const target = svg('rect', { x: width*x - 2, y: height*y - 1, width: width*(right-x) + 4,
+      height: height*(bottom-y) + 2, rx: 3, fill: inkColors[mark.color], class: 'ink-target' });
+    group.prepend(target);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ink-note';
+    button.style.setProperty('--pen', inkColors[mark.color]);
+    button.textContent = mark.note;
+    button.onpointerenter = button.onfocus = () => highlight(target);
+    button.onpointerleave = () => highlight(notes.find(n => n.button === document.activeElement)?.target);
+    button.onblur = () => target.classList.remove('active');
+    button.onclick = () => {
+      button.focus({ preventScroll: true });
+      highlight(target);
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+    notes.push({ y: (y + bottom) * height / 2, mark, button, target });
   });
   page.append(layer);
-  if (!notes.length || (gutter && writeMargin(notes, width, height))) return;
+  if (!notes.length) return;
+  notes.sort((a, b) => a.y - b.y);
+  if (gutter) return writeMargin(page, notes, height);
   const strip = document.createElement('div');
   strip.className = 'ink-strip';
-  strip.textContent = notes.map(n => n.text).join('　·　');
+  strip.append(...notes.map(n => n.button));
   page.classList.add('notes-below');
   page.append(strip);
 }

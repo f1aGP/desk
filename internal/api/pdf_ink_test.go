@@ -50,6 +50,13 @@ esac
 			return
 		}
 		input := payload.Messages[1].Content
+		if strings.Contains(payload.Messages[0].Content, "阅读提纲") {
+			if input != `[{"id":1,"text":"就绪态"}]` {
+				t.Errorf("unexpected breakdown scope: %s", input)
+			}
+			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"{\"groups\":[{\"title\":\"进程状态\",\"points\":[{\"start\":1,\"end\":1,\"point\":\"就绪\",\"detail\":\"处于就绪态\"}]}]}"}}]}`)
+			return
+		}
 		if strings.Contains(input, "仅批选段") {
 			if !strings.Contains(input, `"text":"就绪态"`) || strings.Contains(input, "进入") || strings.Contains(input, "boxes") {
 				t.Errorf("wrong selection scope: %s", input)
@@ -108,6 +115,15 @@ esac
 		t.Fatal(got)
 	}
 	request("DELETE", fmt.Sprintf("%s/ink/%d", base, selected.ID), "", 204)
+	request("POST", path, `{"breakdown":true,"preview":true}`, 422)
+	request("POST", path, `{"breakdown":true,"instruction":"不能混入其他指令"}`, 422)
+	request("POST", path, `{"breakdown":true,"selection":"不可定位"}`, 422)
+	got = request("POST", path, `{"breakdown":true,"selection":"就绪态"}`, 200)
+	var points reading.InkBatch
+	if json.Unmarshal([]byte(got), &points) != nil || len(points.Marks) != 1 || points.Marks[0].Kind != "point" ||
+		len(points.Marks[0].Rects) != 1 || points.Marks[0].Rects[0] != selected.Marks[0].Rect || points.Marks[0].Topic != "进程状态" {
+		t.Fatal(got)
+	}
 	request("PUT", base+"/position", `{"locator":0}`, 400)
 	request("PUT", base+"/position", `{"locator":1}`, 204)
 	request("PUT", base+"/position", `{"locator":2,"source_anchor":"y:0.35"}`, 204)
@@ -116,11 +132,12 @@ esac
 	if got := request("GET", base+"/position", "", 200); !strings.Contains(got, `"locator":2,"source_anchor":"y:0.35"`) {
 		t.Fatal(got)
 	}
-	if got := request("GET", base+"/ink", "", 200); !strings.Contains(got, "还要等调度") {
+	if got := request("GET", base+"/ink", "", 200); !strings.Contains(got, "还要等调度") || !strings.Contains(got, "处于就绪态") {
 		t.Fatal(got)
 	}
+	request("DELETE", fmt.Sprintf("%s/ink/%d", base, points.ID), "", 204)
 	request("DELETE", fmt.Sprintf("%s/ink/%d", base, batch.ID), "", 204)
-	if got := request("GET", base+"/ink", "", 200); got != `{"batches":[]}` || calls.Load() != 2 {
+	if got := request("GET", base+"/ink", "", 200); got != `{"batches":[]}` || calls.Load() != 3 {
 		t.Fatalf("ink=%s, calls=%d", got, calls.Load())
 	}
 }

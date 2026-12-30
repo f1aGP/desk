@@ -38,7 +38,9 @@ function showPanel(name, open = true) {
   const coach = $('.reader-sidebar #reader-coach');
   if (coach) coach.hidden = name !== 'coach';
   $('#pdf-ink-panel').hidden = name !== 'ink';
-  $('.ink-open').setAttribute('aria-pressed', String(name === 'ink' && open));
+  const points = $('#pdf-ink-panel').classList.contains('is-points');
+  $('.ink-open').setAttribute('aria-pressed', String(name === 'ink' && open && !points));
+  $('.points-open').setAttribute('aria-pressed', String(name === 'ink' && open && points));
   $('.pdf-annotations').hidden = !pdf.active || name !== 'annotations';
   index.hidden = name !== 'toc';
   journal.hidden = name === 'toc';

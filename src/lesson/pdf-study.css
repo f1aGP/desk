@@ -30,5 +30,5 @@
 .study-memory small { margin: 4px 0; color: #455d51; }
 .study-memory button.primary { background: #38604f; }
 #reader-coach .coach-memory, .coach-memory-link { max-width: 100%; border: 0; border-radius: 6px; background: #48675c12; color: #36594b; padding: 5px 8px; font: inherit; font-size: 12px; margin-bottom: 5px; cursor: pointer; }
-#reader-coach:is(.in-branch,.thread-sheet,.has-thread) .coach-memory, #reader-coach .coach-memory:has(+ .coach-actions[hidden]) { display: none; }
+#reader-coach:is(.in-branch,.thread-sheet,.has-thread) .coach-memory, #reader-coach .coach-memory:has(~ .coach-composer .coach-shortcuts[hidden]) { display: none; }
 @media (max-width: 700px) { .ink-selection button { padding: 6px; font-size: 12px; } }

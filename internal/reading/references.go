@@ -18,7 +18,10 @@ type Reference struct {
 	Quote   string     `json:"quote"`
 	Rect    [4]float64 `json:"rect"`
 	Note    string     `json:"note,omitempty"`
-	batch   int64
+	// Only populated on pending annotations, never used to authorize a write.
+	Kind  string `json:"kind,omitempty"`
+	Color string `json:"color,omitempty"`
+	batch int64
 }
 
 func (d *Document) SaveSourcesTx(ctx context.Context, tx *sql.Tx, refs []Reference) error {

@@ -1,0 +1,71 @@
+.coach-tools [data-pin], .pin-grip, .pin-grip + p {
+  touch-action: none; user-select: none; cursor: grab;
+}
+.coach-tools [data-pin]::before, .pin-grip::before {
+  content: ''; display: inline-block; width: 8px; height: 12px; margin-right: 5px; vertical-align: -1px;
+  background: radial-gradient(circle, currentColor 1px, transparent 1.2px) 0 0 / 4px 4px;
+  opacity: .65;
+}
+.coach-current article:has(.pin-grip) { display: flex; gap: 8px; align-items: flex-start; }
+.coach-current article:has(.pin-grip) > p { min-width: 0; margin-bottom: 0; }
+.pin-grip {
+  flex: none; width: 24px; height: 26px; padding: 0; border: 0; margin-top: 9px; rotate: -5deg;
+  color: #392e1c; background: linear-gradient(#0001 6px, transparent 6px),var(--sticky-paper);
+  box-shadow: 0 1px 1px #55351140, 1px 3px 4px #55351120; transition: rotate .16s;
+}
+.pin-grip::before { margin: 3px 0 0; }
+.pin-grip:hover { rotate: 4deg; }
+.lifting-pin { opacity: .42; }
+.lifting-pin :is(button,p) { cursor: grabbing; }
+.pin-flight {
+  position: fixed; inset: 0 auto auto 0; width: 0; height: 0; margin: 0; padding: 0;
+  overflow: visible; pointer-events: none; border: 0; background: none; color: #393127;
+}
+.pin-flight > div {
+  position: absolute; left: var(--dx); top: var(--dy); width: 214px; box-sizing: border-box;
+  padding: 0 13px 16px; rotate: -5deg; font: 13px/1.5 system-ui,sans-serif;
+  background: linear-gradient(-45deg,transparent 12px,#ffffff60 12px),
+    linear-gradient(-45deg, transparent 12px,var(--sticky-paper) 12px);
+  filter: drop-shadow(1px 3px 2px #37281424) drop-shadow(3px 11px 10px #3728142e);
+  overflow-wrap: anywhere;
+}
+.pin-flight > div::after {
+  content: ''; position: absolute; bottom: 0; right: 0; width: 17px; height: 17px;
+  background: linear-gradient(135deg,#fff9,transparent 70%),var(--sticky-paper);
+  clip-path: polygon(0 0,100% 0,0 100%); box-shadow: -1px -1px 4px #0003;
+}
+.pin-flight small {
+  display: block; margin: 0 -13px 8px; padding: 5px 13px; font-size: 11px;
+  background: color-mix(in srgb,var(--sticky-paper) 88%,#543b18); font-weight: 600;
+}
+.pin-flight :is(strong,span) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.pin-flight span { margin-top: 5px; opacity: .8; font-size: 12px; }
+.pin-flight.can-place::before {
+  content: ''; position: absolute; inset: -14px; box-sizing: border-box; rotate: 4deg;
+  border: 1px dashed #62523c; outline: 3px solid #fff9; border-radius: 3px;
+  background: color-mix(in srgb,var(--sticky-paper) 64%,transparent);
+}
+.thread-pin.placed { width: 28px; height: 28px; right: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .pin-flight > div { animation: pin-lift .18s ease-out; transition: rotate .18s; }
+  .pin-flight.can-place > div { rotate: 3deg; }
+  .thread-pin.just-placed { animation: pin-settle .32s .12s backwards ease-out; }
+}
+@keyframes pin-lift { from { scale: .72; opacity: .25; } }
+@keyframes pin-settle {
+  from { scale: .5; opacity: 0; }
+  60% { scale: 1.18; rotate: -5deg; opacity: 1; }
+}
+
+.quote-drop:popover-open {
+  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 9px;
+  box-sizing: border-box; margin: 0; padding: 12px; pointer-events: none; text-align: center;
+  border: none; outline: 2px dashed #78988a; outline-offset: -12px; border-radius: 8px;
+  background: #fafaf2de; backdrop-filter: blur(4px); color: #416155; font: 14px/1.5 system-ui,sans-serif;
+}
+.quote-drop.over { background: #e2f2e8ee; outline-color: #426759; }
+.quote-drop span { display: grid; place-items: center; width: 42px; height: 42px; background: #48675c; color: white; border-radius: 50%; font-size: 24px; }
+.quote-drop small { font-size: 12px; }
+.thread-pin, .ink-selection .quote-attach { cursor: grab; touch-action: none; user-select: none; }
+.ink-selection .quote-attach { color: #bdebd9; }
+.ink-selection .quote-attach::before { content: '⠿'; margin-right: 2px; }

@@ -97,7 +97,7 @@ sys.stdout.buffer.write(pdf.tobytes())`).Output()
 				t.Fatal("wrong task or missing evidence")
 			}
 			if tc.name == "guide_branch" {
-				pin, err := doc.Pin(t.Context(), reply.MessageID, tc.text, reply.Sources)
+				pin, err := doc.Pin(t.Context(), reply.MessageID, tc.text, reply.Sources, nil)
 				if err != nil || pin.Page != tc.page {
 					t.Fatalf("pin: %v %v", pin, err)
 				}

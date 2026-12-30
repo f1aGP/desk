@@ -48,7 +48,7 @@ async function installBook(page) {
       if (path.endsWith('/coach')) {
         if (body.text === '这一页讲了什么？') return route.fulfill({ json: { answer: `读到第 ${n} 页。` } });
         if (body.text === '把这个留在页边') return route.fulfill({ json: { answer: '尚未写入', confirm: 'one-time',
-          sources: [{ index: 1, page: 2, quote: 'Page 2', rect: [.075,.16,.156,.19] }] } });
+          sources: [{ index: 1, page: 2, quote: 'Page 2', kind: 'circle', color: 'red', note: '手写旁批', rect: [.075,.16,.156,.19] }] } });
         if (body.text === '先复习什么？') return route.fulfill({ json: { answer: '先读这里。〔1〕',
           sources: [{ index: 1, page: 3, quote: 'Page 3', rect: [.075,.16,.156,.19] }] } });
         const added = [];
@@ -60,6 +60,12 @@ async function installBook(page) {
         return route.fulfill({ json: { answer: `已圈画 ${added.length} 处`, batches: added } });
       }
       const batch = makeBatch(n);
+      if (body.breakdown) {
+        batch.marks = ['看初值', '检查循环条件'].map((note, i) => {
+          const rect = [.075,.16+i*.03,.156,.19+i*.03];
+          return { kind: 'point', topic: '循环求和', note, detail: `这里是第 ${i+1} 条讲解`, rect, rects: [rect, [.075,.22,.13,.25]] };
+        });
+      }
       if (!body.preview) batches.push(batch);
       return route.fulfill({ json: batch });
     }
@@ -259,6 +265,7 @@ test('点击已核对的出处跳转并临时高亮，不写成旁批或再次�
   const input = page.getByLabel('向伴学提问');
   await input.fill('先复习什么？');
   await input.press('Enter');
+  await page.getByRole('button', { name: '回答详情' }).click();
   await page.getByRole('button', { name: /〔1〕P3/ }).click();
   await expect(page.getByLabel('跳到 PDF 页码')).toHaveValue('3');
   await expect(page.locator('.page[data-page-number="3"] .coach-source-focus')).toBeInViewport();
@@ -282,16 +289,22 @@ test('本地目录按标题定位，重开回放出处，全书检索仅一次�
   await page.getByRole('button', { name: '伴学问答' }).click();
   await expect(page.locator('.coach-context')).toContainText('1.2 进程');
   await expect(page.getByRole('log')).toContainText('上次的讲解');
+  await page.getByLabel('伴学工具').click();
   await page.getByRole('button', { name: '圈画重点', exact: true }).click();
   const input = page.getByLabel('向伴学提问');
   await expect(input).toHaveValue(/^\/旁批 圈画1.2 节/);
   await input.fill('顺便帮我');
+  await page.getByLabel('伴学工具').click();
   await page.getByRole('button', { name: '圈画重点', exact: true }).click();
   await expect(input).toHaveValue(/^顺便帮我 圈画1.2 节/);
+  await page.getByRole('button', { name: '回答详情' }).click();
   await page.getByRole('button', { name: /〔1〕P3/ }).click();
   await expect(page.getByLabel('跳到 PDF 页码')).toHaveValue('3');
-  const toggle = page.getByRole('button', { name: '全书检索', exact: true });
+  await page.getByLabel('伴学工具').click();
+  const toggle = page.locator('.coach-book');
   await toggle.click();
+  await expect(toggle).toBeHidden();
+  await expect(page.locator('.coach-context')).toContainText('仅本次');
   expect(book.calls).toHaveLength(0);
   let request;
   await page.route('**/pages/*/coach', route => {
@@ -303,11 +316,11 @@ test('本地目录按标题定位，重开回放出处，全书检索仅一次�
   await expect(page.getByRole('log')).toContainText('关键是状态转换');
   expect(request).toEqual({ text: '哪里讲过进程？', book: true });
   await expect(toggle).toHaveAttribute('aria-pressed','false');
-  await page.locator('.coach-steps summary').click();
+  await page.getByRole('button', { name: '回答详情' }).click();
   await expect(page.getByText('全书检索 · P2 · 1 行')).toBeVisible();
 });
 
-test('旧回信仅保留行内出处和折叠原文，不再提供勾选圈画', async ({ page }) => {
+test('旧回信默认只读讲解，展开回答详情可核对出处', async ({ page }) => {
   const book = await installBook(page);
   await page.route('**/materials/4/coach/history', route => route.fulfill({ json: { turns: [{
     message_id: 98, question: '请圈画并解析', answer: '本轮没有新增笔迹。讲解见原文〔1〕。',
@@ -316,12 +329,12 @@ test('旧回信仅保留行内出处和折叠原文，不再提供勾选圈画',
   await book.open();
   await page.getByRole('button', { name: '伴学问答' }).click();
   const log = page.getByRole('log');
-  await expect(log.locator('.coach-citation')).toHaveText('〔1〕');
+  await expect(log.locator('.assistant-answer')).toHaveText('本轮没有新增笔迹。讲解见原文。');
   await expect(log.locator('input[type=checkbox]')).toHaveCount(0);
   await expect(log.getByText(/勾选原句|选原句圈画|圈画所选/)).toHaveCount(0);
-  const quote = log.locator('details button').filter({ hasText: 'Page 2' });
+  const quote = log.locator('.coach-ink-links button').filter({ hasText: 'Page 2' });
   await expect(quote).toBeHidden();
-  await log.getByText('查看出处 · 1 处').click();
+  await log.getByRole('button', { name: '回答详情' }).click();
   await quote.click();
   await expect(page.locator('.page[data-page-number="2"] .coach-source-focus')).toBeInViewport();
   await expect(page.locator('.ink-sheet')).toHaveCount(0);
@@ -356,15 +369,26 @@ test('普通回复留在页边，划词追问能回到上层、主线和书上�
   await page.getByRole('button', { name: '伴学问答' }).click();
   const input = page.getByLabel('向伴学提问');
   await expect(page.getByText('之前的讲解')).toBeHidden();
+  const tools = page.getByLabel('伴学工具');
+  await expect(page.getByText('本页导读')).toBeHidden();
+  await tools.click();
+  await tools.press('Escape');
+  await expect(page.getByText('本页导读')).toBeHidden();
+  await tools.click();
   await page.getByText('本页导读').click();
+  await expect(input).toBeFocused();
   await expect(input).toHaveValue(/导读.*自测题/);
   await input.fill('主线草稿');
-  await page.getByRole('button', { name: '跟读原文 · 2 处' }).click();
+  await expect(page.locator('.coach-follow,.coach-citation')).toHaveCount(0);
+  await expect(page.locator('.coach-current .assistant-answer')).toHaveText('先把问题变成向量。再找相近的段落。');
+  const details = page.getByRole('button', { name: '回答详情' });
+  await details.click();
+  await page.getByRole('button', { name: /〔1〕P2/ }).click();
   await expect(page.locator('.page[data-page-number="2"] .coach-source-focus')).toBeInViewport();
-  await page.getByRole('button', { name: '下一处', exact: true }).click();
+  await page.getByRole('button', { name: /〔2〕P3/ }).click();
   await expect(page.locator('.page[data-page-number="3"] .coach-source-focus')).toBeInViewport();
-  await expect(page.locator('.coach-citation[aria-current=step]')).toHaveText('〔2〕');
-  await page.getByRole('button', { name: '结束跟读' }).click();
+  await details.click();
+  await expect(page.locator('.coach-current .coach-ink-links')).toBeHidden();
   await page.getByRole('button', { name: '留在书上' }).click();
   await expect(page.locator('.thread-pin')).toBeInViewport();
   await expect(page.locator('.thread-line')).toHaveCount(1);
@@ -425,8 +449,10 @@ test('伴学回放排版 Markdown 和公式，只有已核对的引用可点击'
   await expect(body.locator('code').first()).toHaveText('x ** 2');
   await expect(body.locator('pre')).toContainText('〔1〕');
   await expect(body.locator('a,img,script,iframe')).toHaveCount(0);
-  await expect(body.locator('button')).toHaveCount(1);
-  await body.locator('.coach-citation').click();
+  await expect(body.locator('button')).toHaveCount(0);
+  await expect(body.locator('p').first()).not.toContainText('〔1〕');
+  await page.getByRole('button', { name: '回答详情' }).click();
+  await page.getByRole('button', { name: /〔1〕P1/ }).click();
   await expect(page.locator('.coach-source-focus')).toBeInViewport();
   expect(unwanted).toEqual([]);
   expect(book.calls).toEqual([]);
@@ -462,10 +488,15 @@ test('含糊的落笔请求先核对候选原句，确认只提交一次凭据',
   const input = page.getByLabel('向伴学提问');
   await input.fill('把这个留在页边');
   await input.press('Enter');
-  await page.getByRole('button', { name: /〔1〕P2/ }).click();
+  await page.getByRole('button', { name: /〔1〕P2.*圈注.*手写旁批/ }).click();
+  const candidate = page.locator('.page[data-page-number="2"] .ink-candidate path');
+  await expect(candidate).toBeInViewport();
+  const color = await candidate.getAttribute('stroke');
   await expect(page.locator('.ink-sheet')).toHaveCount(0);
+  expect(book.batches).toHaveLength(0);
   await page.getByRole('button', { name: '确认写入旁批' }).click();
-  await expect(page.locator('.page[data-page-number="2"] .ink-sheet')).toBeInViewport();
+  await expect(page.locator('.page[data-page-number="2"] .ink-sheet path').first()).toHaveAttribute('stroke', color);
+  await expect(candidate).toHaveCount(0);
   expect(book.calls.at(-1)).toEqual({ path: '/api/subjects/os/materials/4/pages/1/coach', body: { confirm: 'one-time' } });
   await expect(page.getByRole('button', { name: '确认写入旁批' })).toHaveCount(0);
 });
@@ -553,7 +584,8 @@ test('选段回信留在原页，缩放、重开后展开完整问答并独立�
   await book.open();
   await page.locator('.thread-list button').click();
   await expect(page.locator('.reader-sidebar .coach-reply article')).toHaveCount(4);
-  await page.locator('.coach-citation').first().click();
+  await page.getByRole('button', { name: '回答详情' }).first().click();
+  await page.getByRole('button', { name: /〔1〕P1/ }).click();
   await expect(page.locator('.coach-source-focus')).toBeInViewport();
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: '删除对话便签' }).click();
@@ -588,7 +620,7 @@ test('选段和指令分开发送，试笔不保存，正式旁批可隐藏、�
   await expect(page.getByRole('button', { name: '批注选段' })).toBeVisible();
   expect(book.calls).toHaveLength(0);
   await page.getByRole('button', { name: '本地试笔' }).click();
-  await expect(page.locator('.ink-sheet text')).toHaveText('手写旁批');
+  await expect(page.locator('.ink-note')).toHaveText('手写旁批');
   expect(book.batches).toHaveLength(0);
   await input.fill('圈出定义');
   await input.press('Enter');
@@ -600,12 +632,12 @@ test('选段和指令分开发送，试笔不保存，正式旁批可隐藏、�
   const coach = page.getByLabel('向伴学提问');
   await coach.fill('/旁批 标注重点');
   await coach.press('Enter');
-  await expect(page.locator('.ink-sheet text')).toHaveCount(2);
+  await expect(page.locator('.ink-note')).toHaveCount(2);
   await book.open();
-  await expect(page.locator('.ink-sheet text')).toHaveCount(2);
+  await expect(page.locator('.ink-note')).toHaveCount(2);
   await page.getByRole('button', { name: 'AI 旁批' }).click();
   await page.getByRole('button', { name: '撤销本页上一组' }).click();
-  await expect(page.locator('.ink-sheet text')).toHaveCount(1);
+  await expect(page.locator('.ink-note')).toHaveCount(1);
   expect(book.batches.map(b => b.id)).toEqual([1]);
   const base = '/api/subjects/os/materials/4/pages/1';
   expect(book.calls).toEqual([
@@ -628,6 +660,7 @@ test('PDF 聊天直接圈画跨章原文，跳转后提问使用新页码，不�
   await expect(page.getByRole('log')).toContainText('已圈画 2 处');
   await expect(number).toHaveValue('2');
   await expect(page.locator('.page[data-page-number="2"] .ink-sheet')).toBeInViewport();
+  await page.getByRole('button', { name: '回答详情' }).click();
   await page.getByRole('button', { name: /第2章 · P3/ }).click();
   await expect(number).toHaveValue('3');
   await expect(page.locator('.page[data-page-number="3"] .ink-sheet')).toBeInViewport();
@@ -640,6 +673,96 @@ test('PDF 聊天直接圈画跨章原文，跳转后提问使用新页码，不�
   ]);
   await page.getByRole('button', { name: 'AI 旁批' }).click();
   await expect(page.locator('.ink-list [data-page]')).toHaveCount(2);
+});
+
+test('拆解选段：标题和要点对照原文，缩放、双页、重开和撤销不重新生成', async ({ page }) => {
+  const book = await installBook(page);
+  await book.open();
+  await selectFirstLine(page, '拆要点');
+  expect(book.calls).toHaveLength(0);
+  await page.getByRole('button', { name: '拆解选段' }).click();
+  const rail = page.locator('.point-rail');
+  await expect(rail.locator('strong')).toHaveText('循环求和');
+  await expect(rail.locator('button')).toHaveText(['看初值', '检查循环条件']);
+  await expect(page.locator('.ink-sheet')).toHaveCount(0);
+  await rail.locator('button').last().hover();
+  await expect(page.locator('.point-excerpt i')).toHaveCount(2);
+  await expect(page.locator('.point-excerpt div')).toHaveText('这里是第 2 条讲解');
+  await page.mouse.move(10, 10);
+  await expect(page.locator('.point-excerpt')).toHaveCount(0);
+  await page.getByRole('button', { name: '放大', exact: true }).click();
+  await expect.poll(() => rail.evaluate(el => el.getBoundingClientRect().right - el.parentNode.querySelector('.canvasWrapper').getBoundingClientRect().left)).toBeCloseTo(0, 0);
+  await page.getByRole('button', { name: '双页', exact: true }).click();
+  await expect(page.locator('.points-below .point-rail')).toBeVisible();
+  await page.getByRole('button', { name: '隐藏段落要点' }).click();
+  await expect(rail).toHaveCount(0);
+  await book.open();
+  await expect(rail).toBeVisible();
+  await page.getByRole('button', { name: '段落拆解' }).click();
+  await page.locator('.ink-list button').first().click();
+  await expect(page.locator('.point-excerpt div')).toHaveText('这里是第 1 条讲解');
+  await page.getByRole('button', { name: '撤销本页上一组' }).click();
+  await expect(rail).toHaveCount(0);
+  expect(book.calls).toEqual([{ path: '/api/subjects/os/materials/4/pages/1/ink', body: { breakdown: true, selection: 'Page 1' } }]);
+});
+
+test('整页拆解后可回看上一版，撤销拆解不删原有圈画', async ({ page }) => {
+  const book = await installBook(page);
+  const rect = [.075,.16,.156,.19];
+  book.batches.push({ id: 1, page: 1, marks: [{ kind: 'circle', color: 'red', note: '旧旁批', quote: 'Page', rect }] },
+    { id: 2, page: 1, marks: [{ kind: 'point', topic: '先前的主题', note: '旧要点', detail: '旧讲解', rect, rects: [rect] }] });
+  await book.open();
+  await page.getByRole('button', { name: '段落拆解' }).click();
+  const rail = page.locator('.point-rail');
+  await expect(rail.locator('strong')).toHaveText('先前的主题');
+  await page.getByRole('button', { name: '拆解本页' }).click();
+  await expect(rail.locator('strong')).toHaveText('循环求和');
+  await rail.locator('strong').hover();
+  await expect(page.locator('.point-excerpt i')).toHaveCount(4);
+  await expect(page.locator('.point-excerpt div')).toHaveCount(0);
+  await page.locator('.ink-list button').filter({ hasText: '旧要点' }).click();
+  await expect(rail.locator('strong')).toHaveText('先前的主题');
+  await expect(page.locator('.point-excerpt div')).toHaveText('旧讲解');
+  await page.getByRole('button', { name: '撤销本页上一组' }).click();
+  await expect(page.locator('.ink-list button')).toHaveCount(1);
+  await page.getByRole('button', { name: 'AI 旁批' }).click();
+  await expect(page.locator('.ink-note')).toHaveText('旧旁批');
+  await expect(rail).toHaveCount(0);
+  expect(book.batches.map(b => b.id)).toEqual([1, 2]);
+  expect(book.calls).toEqual([{ path: '/api/subjects/os/materials/4/pages/1/ink', body: { breakdown: true } }]);
+});
+
+test('相邻旁批合并展示，悬停高亮原文，折叠与隐藏不丢笔迹', async ({ page }) => {
+  const book = await installBook(page);
+  const notes = ['栈的核心：先入后出', '先拿最上面的盘子', 'push 和 pop 在同一端'];
+  book.batches.push({ id: 1, page: 1, marks: notes.map((note, i) => ({
+    kind: 'wave', color: 'blue', quote: 'Page', note, rect: [.075,.16+i*.01,.156,.19+i*.01], line_end: .2,
+  })) });
+  await book.open();
+  const labels = page.locator('.ink-margin .ink-note');
+  const toggle = page.locator('.ink-margin summary');
+  await expect(toggle).toHaveText('3 条旁批');
+  await expect(labels).toHaveText(notes);
+  const boxes = await labels.evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().toJSON()));
+  for (let i = 1; i < boxes.length; i++) expect(boxes[i].top).toBeGreaterThanOrEqual(boxes[i-1].bottom);
+  await labels.nth(1).hover();
+  await expect(page.locator('.ink-target').nth(1)).toHaveClass(/active/);
+  await labels.last().click();
+  await page.mouse.move(10, 10);
+  await expect(page.locator('.ink-target.active')).toHaveCount(1);
+  await expect(page.locator('.ink-target').last()).toHaveClass(/active/);
+  await toggle.click();
+  await expect(labels.first()).toBeHidden();
+  await expect(page.locator('.ink-sheet path')).toHaveCount(3);
+  await page.getByRole('button', { name: '隐藏旁批笔迹' }).click();
+  await expect(labels).toHaveCount(0);
+  await page.getByRole('button', { name: '显示旁批笔迹' }).click();
+  await expect(toggle).toBeVisible();
+  await expect(labels.first()).toBeHidden();
+  await toggle.click();
+  await expect(labels.first()).toBeVisible();
+  await expect(labels).toHaveText(notes);
+  expect(book.calls).toEqual([]);
 });
 
 test('双页可指定右页旁批，缩放后仍对准同一行，换页撤销不串页', async ({ page }) => {
@@ -766,4 +889,319 @@ test('双页按颜色筛选已有问答便签，不再加载或创建手动贴�
   expect(requested.filter(path => /latest|\/18\/|\/chapters\/|\/pages\/|\/turn$|^POST /.test(path))).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(page.locator('#binder-view')).toBeHidden();
+});
+
+test('拖动问答到另一页，取消不落笔，缩放重开后仍可回到原出处', async ({ page }) => {
+  const book = await installBook(page);
+  const source = { index: 1, page: 2, quote: 'Page 2', rect: [.075,.16,.156,.19] };
+  const root = { message_id: 13, question: '什么是就绪态？', answer: '进程正在等 CPU。〔1〕', sources: [source] };
+  const writes = [];
+  let pin;
+  await page.route('**/materials/4/coach/history', route => route.fulfill({ json: { turns: [root] } }));
+  await page.route('**/materials/4/threads', route => route.fulfill({ json: { threads: pin ? [pin] : [] } }));
+  await page.route('**/materials/4/pins/13', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { turns: [root] } });
+    const placement = route.request().postDataJSON();
+    writes.push(placement);
+    pin = { message_id: 13, page: 2, rects: [source.rect], selection: source.quote, title: root.question, count: 1, placement };
+    return route.fulfill({ json: { thread: pin } });
+  });
+  await book.open();
+  await page.getByRole('button', { name: '伴学问答' }).click();
+  const grip = page.locator('.pin-grip');
+  const paper = page.locator('.page[data-page-number="1"] .canvasWrapper');
+  const note = page.locator('.page[data-page-number="1"] .thread-pin');
+  const drag = async (handle, x) => {
+    await handle.hover();
+    const box = await paper.boundingBox();
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * x, box.y + box.height * .23, { steps: 8 });
+    await expect(page.locator('.pin-flight.can-place')).toContainText(root.question);
+  };
+  await drag(grip, .55);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page.locator('.pin-flight')).toHaveCount(0);
+  await drag(grip, .55);
+  await page.mouse.move(2, 2);
+  await page.mouse.up();
+  expect(writes).toEqual([]);
+  await drag(grip, .55);
+  await page.mouse.up();
+  await expect(note).toBeInViewport();
+  await expect(page.locator('[data-pin]')).toHaveText('已留在 P1');
+  await drag(page.locator('[data-pin]'), .72);
+  await page.mouse.up();
+  await expect.poll(() => writes.length).toBe(2);
+  expect(writes[1].page).toBe(1);
+  expect(writes[1].x).toBeCloseTo(.72, 2);
+  expect(writes[1].y).toBeCloseTo(.23, 2);
+  await book.open();
+  await page.getByRole('button', { name: '放大', exact: true }).click();
+  await expect(note).toBeInViewport();
+  await expect(page.locator('.thread-line')).toHaveCount(0);
+  await expect.poll(async () => {
+    const box = await paper.boundingBox(), tab = await note.boundingBox();
+    return (tab.x + tab.width/2 - box.x) / box.width;
+  }).toBeCloseTo(.72, 2);
+  await note.click();
+  await expect(page.locator('.thread-sheet')).toContainText('进程正在等 CPU');
+  await page.getByRole('button', { name: '回原文' }).click();
+  await expect(page.locator('.page[data-page-number="2"] .coach-source-focus')).toBeInViewport();
+  expect(book.calls).toEqual([]);
+});
+
+test('原文与两种便签拖入草稿，跨页组合、退回重试，回答能再贴到书上', async ({ page }) => {
+  const book = await installBook(page);
+  const rect = [.075,.16,.156,.19];
+  const pin = { message_id: 23, title: '上次怎么理解？', page: 1, selection: 'Page 1', rects: [rect] };
+  const thread = { id: 6, title: '举个例子', page: 1, count: 2, selection: 'Page 1', rects: [rect] };
+  const calls = [];
+  await page.route('**/materials/4/threads', route => route.fulfill({ json: { threads: [thread, pin] } }));
+  await page.route('**/pages/*/coach', route => {
+    calls.push(route.request().postDataJSON());
+    if (calls.length === 1) return route.fulfill({ status: 422, json: { error: '请核对选段' } });
+    return route.fulfill({ json: { message_id: 26, answer: '对照来看。〔1〕', sources: [{ index: 1, page: 1, quote: 'Page 1', rect }] } });
+  });
+  await page.route('**/materials/4/pins/26', route => route.fulfill({ json: { thread: { ...pin, message_id: 26, placement: route.request().postDataJSON() } } }));
+  await book.open();
+  const input = page.getByLabel('向伴学提问');
+  const rows = page.locator('.coach-attachments > div');
+  const select = async n => {
+    const line = page.locator(`.page[data-page-number="${n}"] .textLayer span`).filter({ hasText: 'Page ' + n }).first();
+    await expect(line).toBeInViewport();
+    const box = await line.boundingBox();
+    await page.mouse.move(box.x + 1, box.y + box.height/2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 1, box.y + box.height/2, { steps: 5 });
+    await page.mouse.up();
+    await expect(page.locator('.quote-attach')).toBeVisible();
+    return line;
+  };
+  const drag = async (handle, cancel = false) => {
+    const box = await handle.boundingBox();
+    const side = await page.locator('.reader-sidebar').boundingBox();
+    await page.mouse.move(box.x + box.width/2, box.y + box.height/2);
+    await page.mouse.down();
+    await page.mouse.move(side.x + side.width/2, side.y + side.height*.8, { steps: 7 });
+    await expect(page.locator('.quote-drop.over')).toBeVisible();
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(page.locator('.quote-drop')).toHaveCount(0);
+  };
+  await drag(await select(1));
+  await expect(rows).toHaveCount(1);
+  await input.fill('一起解释');
+  await drag(page.locator('[data-thread="m23"]'), true);
+  await expect(rows).toHaveCount(1);
+  await expect(page.locator('.thread-sheet')).toHaveCount(0);
+  await drag(page.locator('[data-thread="m23"]'));
+  await drag(page.locator('[data-thread="6"]'));
+  await expect(rows).toHaveCount(3);
+  await drag(page.locator('[data-thread="6"]'));
+  await expect(page.locator('.coach-status')).toContainText('已经');
+  await rows.first().getByRole('button', { name: /移除引用/ }).click();
+  await expect(rows).toHaveCount(2);
+  await select(1);
+  await page.locator('.quote-attach').click();
+  const jump = page.getByLabel('跳到 PDF 页码');
+  await jump.fill('2');
+  await jump.press('Enter');
+  await select(2);
+  await drag(page.locator('.quote-attach'));
+  await expect(rows).toHaveCount(4);
+  await expect(input).toHaveValue('一起解释');
+  expect(calls).toEqual([]);
+  await input.press('Enter');
+  await expect(page.locator('.coach-status')).toContainText('请核对选段');
+  await expect(rows).toHaveCount(4);
+  await expect(input).toHaveValue('一起解释');
+  await input.press('Enter');
+  await expect(rows).toHaveCount(0);
+  const body = { text: '一起解释', attachments: [
+    { message_id: 23 }, { thread_id: 6 }, { page: 1, selection: 'Page 1' }, { page: 2, selection: 'Page 2' },
+  ] };
+  expect(calls).toEqual([body, body]);
+  const sheet = await page.locator('.page[data-page-number="2"] .canvasWrapper').boundingBox();
+  await page.locator('.pin-grip').hover();
+  await page.mouse.down();
+  await page.mouse.move(sheet.x + 200, sheet.y + 130, { steps: 7 });
+  await page.mouse.up();
+  await expect(page.locator('.page[data-page-number="2"] [data-thread="m26"]')).toBeVisible();
+});
+
+test('教材手写按页保存，缩放、撤销、重做与重开后仍对准原页，不改 AI 旁批', async ({ page }) => {
+  const book = await installBook(page);
+  book.batches.push({ id: 10, page: 1, marks: [
+    { quote: 'Page', kind: 'circle', color: 'red', rect: [.075,.16,.156,.19], line_end: .2 },
+  ] });
+  await book.open();
+  const button = name => page.getByRole('button', { name, exact: true });
+  const layer = n => page.locator(`.page[data-page-number="${n}"] .writing-layer`);
+  const strokes = n => layer(n).locator('path');
+  const stroke = async (n, y) => {
+    await expect(layer(n)).toBeVisible();
+    const box = await layer(n).boundingBox();
+    await page.mouse.move(box.x + box.width * .08, box.y + box.height * y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * .24, box.y + box.height * y, { steps: 6 });
+    await page.mouse.up();
+  };
+  await button('手写').click();
+  await stroke(1, .175);
+  await expect(strokes(1)).toHaveCount(1);
+  const path = await strokes(1).getAttribute('d');
+  await button('朱红').click();
+  await button('粗笔').click();
+  await stroke(1, .25);
+  await expect(strokes(1).last()).toHaveAttribute('stroke', '#c54035');
+  await expect(strokes(1).last()).toHaveAttribute('stroke-width', '4.5');
+  await button('橡皮擦').click();
+  await stroke(1, .175);
+  await expect(strokes(1)).toHaveCount(1);
+  await expect(page.locator('.ink-sheet path').first()).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(strokes(1)).toHaveCount(2);
+  await button('重做手写').click();
+  await expect(strokes(1)).toHaveCount(1);
+  await button('撤销手写').click();
+  await page.keyboard.press('Escape');
+  await expect(button('手写')).toBeVisible();
+  await expect(layer(1)).toHaveCSS('pointer-events', 'none');
+  await button('双页').click();
+  await button('手写').click();
+  await stroke(2, .19);
+  await expect(strokes(2)).toHaveCount(1);
+  await expect(strokes(1)).toHaveCount(2);
+  await button('放大').click();
+  await expect.poll(() => layer(2).evaluate(el => {
+    const box = el.querySelector('path').getBoundingClientRect();
+    return (box.top - el.getBoundingClientRect().top) / el.clientHeight;
+  })).toBeCloseTo(.19, 2);
+  await book.open();
+  await button('双页').click();
+  await expect(strokes(1)).toHaveCount(2);
+  await expect(strokes(1).first()).toHaveAttribute('d', path);
+  await expect(strokes(2)).toHaveCount(1);
+  await expect(button('手写')).toHaveAttribute('aria-pressed', 'false');
+  expect(book.calls).toEqual([]);
+});
+
+test('窄屏可以从侧栏切入手写，触笔落点后立刻重开也能恢复', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 790 });
+  const book = await installBook(page);
+  await book.open();
+  await page.locator('.leaf-notes').click();
+  await page.locator('.pen-toggle').click();
+  await expect(page.locator('.reader-sidebar')).toBeHidden();
+  await expect(page.locator('.pen-redo')).toBeInViewport();
+  const layer = page.locator('.writing-layer').first();
+  const { x, y } = await layer.boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const pen = type => cdp.send('Input.dispatchMouseEvent', {
+    type, pointerType: 'pen', x: x + 40, y: y + 40, button: 'left', clickCount: 1,
+  });
+  await pen('mousePressed');
+  await pen('mouseReleased');
+  await expect(layer.locator('path')).toHaveCount(1);
+  await book.open();
+  await expect(layer.locator('path')).toHaveCount(1);
+  expect(book.calls).toEqual([]);
+});
+
+test('从 PDF 页中恢复时文字层不挡住手写、笔色和完成按钮', async ({ page }) => {
+  const book = await installBook(page);
+  await page.route('**/materials/4/position', route => route.fulfill({
+    json: { locator: 2, source_anchor: 'y:0.24' },
+  }));
+  await book.open();
+  const sheet = page.locator('.page[data-page-number="2"]');
+  await expect(sheet.locator('.textLayer')).toContainText('Page 2');
+  await expect(page.getByLabel('跳到 PDF 页码')).toHaveValue('2');
+  const click = name => page.getByRole('button', { name, exact: true }).click();
+  await click('手写');
+  await click('朱红');
+  await click('完成');
+  expect(book.calls).toEqual([]);
+});
+
+test('考考我页边便签可收起、跳题、重开续答并回看逐题讲解', async ({ page }) => {
+  const book = await installBook(page);
+  const actions = [];
+  const source = { index: 1, page: 1, quote: 'Page 1', rect: [.075,.16,.156,.19] };
+  const templates = [
+    { question: '有序数组中，二分查找每次比较后可以排除多少元素？', choices: ['一个元素', '约一半的元素', '所有剩余元素'] },
+    { question: '二分查找的时间复杂度是多少？', choices: ['O(n)', 'O(log n)', 'O(n²)'] },
+    { question: '在升序数组中，如果目标值比中间元素小，接下来应该查找哪一部分？', choices: ['右半部分', '左半部分', '重新遍历整个数组'] },
+  ].map((q,i) => ({ ...q, round: 1, number: i+1 }));
+  let card, finish, questions;
+  const ready = new Promise(resolve => { finish = resolve; });
+  await page.route('**/materials/4/study**', async route => {
+    const req = route.request();
+    if (req.method() === 'GET') return route.fulfill({ json: { cards: card ? [card] : [] } });
+    const body = req.postDataJSON();
+    actions.push(body.action ?? 'save');
+    if (!body.action) card = { ...body, id: 8, revision: 1, rect: source.rect, attempts: [] };
+    else {
+      expect(body.revision).toBe(card.revision);
+      card.revision++;
+      if (body.action === 'quiz') {
+        expect(body.count).toBe(3);
+        await ready;
+        questions = templates.map(q => ({ ...q, round: body.revision }));
+      } else {
+        expect(body.action).toBe('answer');
+        const q = questions.splice(questions.findIndex(q => q.number === body.number), 1)[0];
+        const feedback = { sources: [source], text: ['数组有序，所以每轮比较能排除约一半的元素。〔1〕','每次将范围减半，经过对数次比较就能结束查找。〔1〕','目标值小于中间元素，右侧的值都更大，可以排除右半部分。〔1〕'][q.number-1] };
+        card.attempts.push({ ...q, correct: 2, choice: body.choice, feedback, result: ['unsure','retry','match'][body.choice] });
+      }
+      [card.quiz, ...card.more] = questions;
+    }
+    return route.fulfill({ json: card });
+  });
+  await book.open();
+  await selectFirstLine(page, '考考我');
+  const note = page.getByRole('region', { name: '考考我便签' });
+  const pin = page.locator('.quiz-pin');
+  const click = name => note.getByRole('button', { name }).click();
+  await expect(note).toContainText('复核答案');
+  await click('收起考考我便签');
+  await expect(note).toBeHidden();
+  finish();
+  await expect(pin).toHaveAttribute('title', /已答 0/);
+  await expect(note).toBeHidden();
+  await pin.click();
+  await expect(note).toContainText('已答 0 / 3');
+  await expect(note).not.toContainText('参考答案');
+  await click(/第 3 题/);
+  await click(/右半部分/);
+  await expect(note).toContainText('答错了');
+  await expect(note).toContainText('参考答案 B');
+  await expect(note).toContainText('可以排除右半部分');
+  await page.keyboard.press('Escape');
+  await expect(note).toBeHidden();
+  await book.open();
+  await pin.click();
+  await expect(note).toContainText('已答 1 / 3');
+  await click(/约一半的元素/);
+  await expect(note).toContainText('答对了');
+  await click(/下一题/);
+  await click('不确定');
+  await expect(note).toContainText('答对 1 / 3');
+  await click('收起便签');
+  await selectFirstLine(page, '考考我');
+  await click(/第 3 题，答错了/);
+  await expect(note).toContainText('AI 讲解');
+  await click('再出一组');
+  await expect(note).toContainText('已答 0 / 3');
+  await note.getByLabel('切换练习记录').selectOption({ label: '第 1 组' });
+  await click(/第 3 题，答错了/);
+  await expect(note).toContainText('可以排除右半部分');
+  await page.setViewportSize({ width: 390, height: 740 });
+  await expect(note).toBeInViewport({ ratio: 0.99 });
+  await click(/第 1 页 · Page 1/);
+  await expect(note).toBeHidden();
+  await expect(page.locator('.coach-source-focus')).toBeInViewport();
+  expect(actions).toEqual(['save','quiz','answer','answer','answer','quiz']);
+  expect(book.calls).toHaveLength(0);
 });

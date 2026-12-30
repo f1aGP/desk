@@ -1,4 +1,4 @@
-import { colours, unfoldPaper } from './sticky-notes.js';
+import { colours, pinPage, unfoldPaper } from './sticky-notes.js';
 import './pdf-threads.css';
 
 const colourOf = thread => ((thread.message_id ?? thread.id) - 1) % colours.length;
@@ -6,7 +6,7 @@ const identify = note => note.message_id ? { ...note, id: `m${note.message_id}` 
 export const threadURL = note => note.message_id ? `pins/${note.message_id}` : `threads/${note.id}`;
 const paper = thread => colours[colourOf(thread)][1];
 
-export function setupThreads(leaf, book, request, { open, close, locate, busy, setBusy }) {
+export function setupThreads(leaf, book, request, { open, close, locate, busy, setBusy, quoteDrag }) {
   const { signal } = book.abort;
   const $ = selector => leaf.querySelector(selector);
   const list = $('.thread-list'), pads = $('.sticky-pads'), head = $('.thread-head');
@@ -18,38 +18,52 @@ export function setupThreads(leaf, book, request, { open, close, locate, busy, s
   // never put a live conversation or its editor inside the page cache.
   function paint(page) {
     page.querySelectorAll('.thread-pin,.thread-line').forEach(el => el.remove());
-    const threads = notes.filter(t => t.page === +page.dataset.pageNumber).sort((a,b) => a.rects[0][1] - b.rects[0][1]);
+    const threads = notes.filter(t => pinPage(t) === +page.dataset.pageNumber)
+      .sort((a, b) => a.rects[0][1] - b.rects[0][1]);
+    const marginCount = threads.filter(t => !t.placement).length;
     const bottomEdge = page.clientHeight - 30;
-    const spacing = Math.min(32, bottomEdge / Math.max(1, threads.length - 1));
-    let next = 0;
-    for (const [index, thread] of threads.entries()) {
+    const spacing = Math.min(32, bottomEdge / Math.max(1, marginCount - 1));
+    let next = 0, remaining = marginCount;
+    for (const thread of threads) {
       const colour = paper(thread);
-      for (const [x, , right, bottom] of thread.rects) {
-        const line = document.createElement('span');
-        line.className = 'thread-line';
-        Object.assign(line.style, { left: `${100*x}%`, width: `${100*(right-x)}%`, top: `${100*bottom}%`, background: colour });
-        page.append(line);
-      }
       const pin = document.createElement('button');
       pin.type = 'button';
       pin.className = 'thread-pin';
       pin.dataset.thread = thread.id;
       pin.style.setProperty('--sticky-paper', colour);
-      const y = Math.max(next, thread.rects[0][1] * page.clientHeight);
-      const top = Math.min(y, bottomEdge - spacing * (threads.length - index - 1));
-      pin.style.top = `${top}px`;
-      next = top + spacing;
+      if (thread.placement) {
+        const { x, y } = thread.placement;
+        pin.classList.add('placed');
+        pin.style.left = `clamp(3px, calc(${100*x}% - 14px), 100% - 31px)`;
+        pin.style.top = `clamp(3px, calc(${100*y}% - 14px), 100% - 31px)`;
+      } else {
+        for (const [x, , right, bottom] of thread.rects) {
+          const line = document.createElement('span');
+          line.className = 'thread-line';
+          Object.assign(line.style, { left: `${100*x}%`, width: `${100*(right-x)}%`, top: `${100*bottom}%`, background: colour });
+          page.append(line);
+        }
+        const y = Math.max(next, thread.rects[0][1] * page.clientHeight);
+        remaining--;
+        const top = Math.min(y, bottomEdge - spacing * remaining);
+        pin.style.top = `${top}px`;
+        next = top + spacing;
+      }
       pin.title = thread.message_id ? `${thread.title} · 书上问答` : `${thread.title} · ${thread.count} 轮`;
       pin.setAttribute('aria-label', `展开问答便签：${pin.title}`);
       pin.setAttribute('aria-expanded', String(!!floating && active?.id === thread.id));
-      pin.onclick = () => {
+      pin.title += ' · 拖到左栏引用';
+      quoteDrag.bind(pin, {
+        colour, page: thread.page, top: thread.rects[0][1], title: thread.title, snippet: thread.selection,
+        ref: thread.message_id ? { message_id: thread.message_id } : { thread_id: thread.id },
+      }, () => {
         if (busy()) return;
         if (floating && active?.id === thread.id) close();
         else open(thread, pin);
-      };
+      });
       page.append(pin);
     }
-    if (active?.page === +page.dataset.pageNumber) position();
+    if (active && pinPage(active) === +page.dataset.pageNumber) position();
   }
 
   // The same conversation can be opened in the index or beside its PDF pin.
@@ -59,7 +73,7 @@ export function setupThreads(leaf, book, request, { open, close, locate, busy, s
     const rect = pinFor(active)?.getBoundingClientRect() ?? floating.range?.getBoundingClientRect();
     const bounds = stage.getBoundingClientRect();
     if (event?.type === 'scroll' && !busy() && !coach.querySelector('textarea').value.trim() &&
-        (rect?.bottom < bounds.top || rect?.top > bounds.bottom || (!rect?.width && floating.page !== book.page))) {
+        (rect?.bottom < bounds.top || rect?.top > bounds.bottom || (!rect?.width && (active ? pinPage(active) : floating.page) !== book.page))) {
       close();
       return;
     }
@@ -72,7 +86,9 @@ export function setupThreads(leaf, book, request, { open, close, locate, busy, s
     coach.style.maxHeight = space >= 340 ? `${Math.floor(space)}px` : '';
     const width = coach.offsetWidth, height = coach.offsetHeight;
     const y = below + height <= bounds.height ? below : top >= height + 8 ? top - height - 8 : top - 16;
-    const x = active ? rect.left - bounds.left - width - 9 : right - width;
+    const left = rect.left - bounds.left;
+    const x = !active ? right - width : left < width + 9 && right + width + 18 <= bounds.width
+      ? right + 9 : left - width - 9;
     coach.style.left = `${Math.max(8, Math.min(x, bounds.width - width - 10))}px`;
     coach.style.top = `${Math.max(8, Math.min(y, bounds.height - height - 8))}px`;
   }
@@ -121,7 +137,7 @@ export function setupThreads(leaf, book, request, { open, close, locate, busy, s
       button.title = `${colours[index][0]} · ${count} 张${count ? '（再点取消筛选）' : ''}`;
       button.setAttribute('aria-pressed', String(filter === index));
     }
-    if (!notes.length) list.textContent = '划选原文提问，或在回答下点「留在书上」。';
+    if (!notes.length) list.textContent = '划选原文提问，或把「留在书上」拖到书页。';
     const term = $('#reader-search input').value.trim().toLocaleLowerCase();
     for (const note of notes) {
       if (filter !== -1 && colourOf(note) !== filter) continue;
@@ -129,7 +145,7 @@ export function setupThreads(leaf, book, request, { open, close, locate, busy, s
       row.type = 'button';
       row.style.setProperty('--sticky-paper', paper(note));
       const meta = document.createElement('small');
-      meta.textContent = `第 ${note.page} 页 · ${note.message_id ? '书上问答' : `${note.count} 轮`}`;
+      meta.textContent = `第 ${pinPage(note)} 页 · ${note.message_id ? '书上问答' : `${note.count} 轮`}`;
       row.append(meta, note.title);
       row.hidden = !row.textContent.toLocaleLowerCase().includes(term);
       row.onclick = () => open(note);
@@ -193,13 +209,19 @@ export function setupThreads(leaf, book, request, { open, close, locate, busy, s
     select, paint, controls, dock, float,
     get floating() { return !!floating; },
     pinned: id => notes.find(t => t.message_id === id),
-    async pin(id) {
-      const { thread } = await request(`pins/${id}`, { method: 'PUT' });
+    async pin(id, placement) {
+      const options = { method: 'PUT' };
+      if (placement) {
+        options.headers = { 'Content-Type': 'application/json' };
+        options.body = JSON.stringify(placement);
+      }
+      const { thread } = await request(`pins/${id}`, options);
       signal.throwIfAborted();
       const note = identify(thread);
       notes = [note, ...notes.filter(t => t.id !== note.id)];
       refresh();
-      locate(note);
+      if (!placement || !note.placement) locate(note);
+      else pinFor(note)?.classList.add('just-placed');
     },
     find: (page, text) => notes.find(t => !t.message_id && t.page === page && t.selection.replace(/\s/g, '') === text.replace(/\s/g, '')),
     saved(thread) {

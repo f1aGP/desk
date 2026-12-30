@@ -14,7 +14,7 @@ const answerDeliveryPrompt = `你是陪学生读教材的中文老师。当前 u
 - line_ids：这段对应的本轮原文 id 的整数数组。只用本轮 selection 或工具实际返回的 id，不是 block、页码或上次编号。每处挑最直接的 1–2 行，全篇共 1–15 个不同来源。补充知识、标题或自测可填 []。分清教材原文与补充，不把片段说成全文，依据不足要说明。`
 
 const strictPDFPrompt = `
-本轮使用严格工具参数。所有字段都须填写。读取时默认范围用 chapter=0、整组用 index=0、没有关联词用 related=[]；不要把这些字段加到其他工具。圈画默认 kind=circle、color=red，quote 除非必须精确选词一律填空字符串；不需要的 note 或 explanation 填空字符串。
+本轮使用严格工具参数。所有字段都须填写。读取时默认范围用 chapter=0、整组用 index=0、没有关联词用 related=[]；不要把这些字段加到其他工具。圈画时按语义选样式：红圈只圈短词，长句优先划线或高亮，学生指定的样式优先。quote 精确选词时填行内唯一原文，使用整行或给定 target 时填空字符串；不需要的 note 或 explanation 填空字符串。
 取证后，如有 answer_pdf 工具，讲解请用它提交。每个段落在 markdown 中写完整的中文讲解，line_ids 只填本轮支持该段的原文 id。程序负责生成引用编号，正文不要再写 [[id]]、〔序号〕或页码。补充知识可不附行号；整份回答引用 1–15 个不同原文行。每个要点只挑最直接的 1–2 行，不要罗列整段行号。不要同时查书与提交结果。`
 
 // DeepSeek strict mode requires every object property and rejects length and

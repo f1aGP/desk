@@ -16,3 +16,6 @@ export function unfoldPaper(from, paper) {
     { transform: 'none', opacity: 1 },
   ], { duration: 340, easing: 'cubic-bezier(.333,1,.667,1)' });
 }
+
+export const pinPage = note => note.placement?.page ?? note.page;
+export const paperColour = id => colours[(id - 1) % colours.length][1];

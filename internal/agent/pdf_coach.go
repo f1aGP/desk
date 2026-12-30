@@ -20,16 +20,17 @@ import (
 )
 
 type PDFQuestion struct {
-	Text      string          `json:"text"`
-	Selection *string         `json:"selection,omitempty"`
-	ThreadID  int64           `json:"thread_id,omitempty"`
-	MemoryID  *int64          `json:"memory_id,omitempty"`
-	Branch    *BranchQuestion `json:"branch,omitempty"`
-	anchor    *reading.SelectionThread
-	Confirm   string       `json:"confirm,omitempty"`
-	Book      bool         `json:"book,omitempty"`
-	View      *float64     `json:"view,omitempty"`
-	Progress  func(string) `json:"-"`
+	Attachments []PDFAttachment `json:"attachments,omitempty"`
+	Text        string          `json:"text"`
+	Selection   *string         `json:"selection,omitempty"`
+	ThreadID    int64           `json:"thread_id,omitempty"`
+	MemoryID    *int64          `json:"memory_id,omitempty"`
+	Branch      *BranchQuestion `json:"branch,omitempty"`
+	anchor      *reading.SelectionThread
+	Confirm     string       `json:"confirm,omitempty"`
+	Book        bool         `json:"book,omitempty"`
+	View        *float64     `json:"view,omitempty"`
+	Progress    func(string) `json:"-"`
 }
 
 type PDFReply struct {
@@ -57,6 +58,10 @@ func (r *Runtime) CoachPDF(ctx context.Context, doc *reading.Document, page int,
 		return empty, ErrBusy
 	}
 	defer r.active.Delete(key)
+	if q.Attachments != nil && (len(q.Attachments) < 1 || len(q.Attachments) > 4 || q.MemoryID != nil || q.Branch != nil ||
+		q.Selection != nil || q.ThreadID != 0 || q.Confirm != "" || q.Book || q.View != nil || strings.HasPrefix(q.Text, "/旁批")) {
+		return empty, domain.InvalidInput("组合提问仅讲解所选的 1–4 条引用，请移除其他范围或旁批指令。")
+	}
 	if q.MemoryID != nil && (*q.MemoryID < 0 || q.Selection != nil || q.ThreadID != 0 || q.Branch != nil || q.Confirm != "") {
 		return empty, domain.InvalidInput("只能在普通教材问答中联系学习记忆。")
 	}
@@ -84,9 +89,13 @@ func (r *Runtime) CoachPDF(ctx context.Context, doc *reading.Document, page int,
 	if q.Branch != nil {
 		return r.followBranch(ctx, doc, q)
 	}
-	access, err := permissions(q)
-	if err != nil {
-		return empty, err
+	access := pdfAccess{selected: true, readOnly: true}
+	if q.Attachments == nil {
+		var err error
+		access, err = permissions(q)
+		if err != nil {
+			return empty, err
+		}
 	}
 	if r.provider == nil {
 		if access.writable {
@@ -128,7 +137,14 @@ func (r *Runtime) CoachPDF(ctx context.Context, doc *reading.Document, page int,
 	q.Progress = nil
 	messages := []modelMessage{{Role: "system", Content: pdfTutorPrompt}}
 	input := map[string]any{"instruction": q.Text, "page": page}
-	if access.selected {
+	if q.Attachments != nil {
+		items, err := r.attachments(ctx, &s, q.Attachments)
+		if err != nil {
+			return empty, err
+		}
+		input["selection"] = items
+		messages[0].Content += attachmentPrompt
+	} else if access.selected {
 		// A selection is an exclusive capability, not a hint: validate it before
 		// the first model call. Never send ordinary history, filename or read tools.
 		lines, err := s.pageLines(ctx, q.Selection)
@@ -217,14 +233,14 @@ func (r *Runtime) CoachPDF(ctx context.Context, doc *reading.Document, page int,
 		preview := &inkPreview{token: rand.Text(), page: page, question: q, reply: s.reply}
 		r.inkPreviews.Store(key, preview)
 		time.AfterFunc(3*time.Minute, func() { r.inkPreviews.CompareAndDelete(key, preview) })
-		intro := "以下是建议标记的原句，确认后才会写入。"
+		intro := "点击原句可在书上预览，确认后才会写入。"
 		if s.skipped > 0 {
 			intro = fmt.Sprintf("有 %d 处无法对应到原文，已排除。以下候选都已核对，确认后才会写入。", s.skipped)
 		}
 		pending := PDFReply{Answer: intro + s.teaching, Confirm: preview.token, Steps: s.reply.Steps, MemoryRef: s.reply.MemoryRef}
 		for _, b := range s.reply.Batches {
 			for _, m := range b.Marks {
-				pending.Sources = append(pending.Sources, reading.Reference{Index: len(pending.Sources) + 1, Page: b.Page, Quote: m.Quote, Rect: m.Rect, Note: m.Note})
+				pending.Sources = append(pending.Sources, reading.Reference{Index: len(pending.Sources) + 1, Page: b.Page, Quote: m.Quote, Rect: m.Rect, Note: m.Note, Kind: m.Kind, Color: m.Color})
 			}
 		}
 		return pending, nil
@@ -399,7 +415,7 @@ func (s *pdfSession) draw(plans []string, outOfRetries bool) error {
 	s.reply.Batches = batches
 	s.teaching = teaching.String()
 	s.record(fmt.Sprintf("核对原文与位置 · %d 处", total))
-	s.reply.Answer = fmt.Sprintf("已在 %d 个页面标出 %d 处。点下方原句可跳转。", len(s.reply.Batches), total) + s.teaching
+	s.reply.Answer = fmt.Sprintf("已在 %d 个页面标出 %d 处。展开回答详情可跳回原文。", len(s.reply.Batches), total) + s.teaching
 	for n := chapters.First; n > 0 && n <= chapters.Last; n++ {
 		if counts[n] == 0 {
 			s.reply.Answer += fmt.Sprintf("第 %d 章未标记。", n)

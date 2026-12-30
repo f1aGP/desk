@@ -9,10 +9,10 @@ import (
 )
 
 // Both index formats carry the PDF size, nanosecond timestamp and page count.
-func (d *Document) cachedOutline() ([]Heading, bool) {
+func (d *Document) cachedOutline() ([]Heading, int64) {
 	info, err := os.Stat(d.path)
 	if err != nil {
-		return nil, false
+		return nil, 0
 	}
 	raw, err := os.ReadFile(filepath.Join(d.path+".parsed", "index.json"))
 	if os.IsNotExist(err) {
@@ -24,9 +24,9 @@ func (d *Document) cachedOutline() ([]Heading, bool) {
 	}
 	if err != nil || json.Unmarshal(raw, &index) != nil || index.Entries == nil ||
 		index.Stamp[0] != info.Size() || index.Stamp[1] != info.ModTime().UnixNano() || index.Stamp[2] <= 0 {
-		return nil, false
+		return nil, 0
 	}
-	return index.Entries, true
+	return index.Entries, index.Stamp[2]
 }
 
 // Page reads, selection validation and reference replay don't need a Python
